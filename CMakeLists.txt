@@ -111,3 +111,28 @@ djdd_add_plugin(urei-1620      DjddUrei1620      "UREI 1620"          DjU1)
 djdd_add_plugin(dd-8           DjddDd8           "DD-8"               DjD8)
 djdd_add_plugin(rv-6           DjddRv6           "RV-6"               DjR6)
 djdd_add_plugin(re-2           DjddRe2           "RE-2"               DjR2)
+
+#==============================================================================
+# Optional headless editor snapshot tools (GUI mockups):
+#   cmake -DDJDD_SNAPSHOT_TOOLS=ON ... && cmake --build . --target DjddSnapshotBeatFx
+#   ./DjddSnapshotBeatFx_artefacts/Release/DjddSnapshotBeatFx out.png 2
+option(DJDD_SNAPSHOT_TOOLS "Build editor snapshot tools" OFF)
+if(DJDD_SNAPSHOT_TOOLS)
+    function(djdd_add_snapshot plugin_target)
+        string(SUBSTRING ${plugin_target} 4 -1 short)
+        juce_add_console_app(DjddSnapshot${short}
+            PRODUCT_NAME "DjddSnapshot${short}")
+        target_sources(DjddSnapshot${short} PRIVATE tools/snapshot.cpp)
+        target_compile_definitions(DjddSnapshot${short} PRIVATE
+            JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+        target_link_libraries(DjddSnapshot${short} PRIVATE
+            ${plugin_target}
+            juce::juce_audio_utils
+            juce::juce_gui_basics
+            juce::juce_recommended_config_flags)
+    endfunction()
+    foreach(t DjddBeatFx DjddSoundColorFx DjddRmxFx DjddXoneEq DjddDjmEq
+              DjddXoneFx DjddModel1 DjddUrei1620 DjddDd8 DjddRv6 DjddRe2)
+        djdd_add_snapshot(${t})
+    endforeach()
+endif()

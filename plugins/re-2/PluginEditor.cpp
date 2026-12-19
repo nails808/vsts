@@ -479,15 +479,6 @@ void re2pedal::Footswitch::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.14f));
     g.drawRoundedRectangle (hinge.reduced (0.5f), 3.0f * s, 1.0f);
 
-    // Printed DJDD wordmark where BOSS sits on the hardware pad.
-    const auto wordmarkSize = fittedSize ("DJDD", pad.getHeight() * 0.36f,
-                                          pad.getWidth() * 0.62f, 0.1f);
-    const juce::Rectangle<float> wordmark (pad.getX(),
-                                           pad.getY() + pad.getHeight() * 0.2f,
-                                           pad.getWidth(), pad.getHeight() * 0.44f);
-    const auto wordmarkFont = boldFont (wordmarkSize, 0.1f);
-    drawText (g, "DJDD", wordmark, wordmarkFont,
-              colours.embossHi.withAlpha (0.9f));
 
     // Printed "On" legend, glowing while the effect is engaged.
     const auto onCentre = juce::Point<float> (pad.getCentreX(),

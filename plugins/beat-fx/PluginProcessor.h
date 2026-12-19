@@ -494,6 +494,8 @@ private:
     int lastEffect = -1;
     bool wasPlaying = false;
 
+    float mappedAmount (int effect) const;
+    float mappedAmount() const;
     void clearEffectState();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DjddBeatFxProcessor)

@@ -18,13 +18,12 @@
 //
 // Parameters (see PluginProcessor.cpp):
 //   "effect" choice x12, "beat" choice x9 (1/16 .. 16/1),
-//   "amount" -100..+100 (centre 0 = off) -> LEVEL/DEPTH,
+//   "amount" stored -100..+100 -> LEVEL/DEPTH, presented per effect:
+//     0..100% for Delay/Echo/Ping Pong/Reverb/Flanger/Phaser/Filter/
+//     Trans/Roll, -50..+50% for Pitch/Spiral/Helix; 0% = off, any
+//     other value = on (no ON/OFF button).
 //   "high"/"mid"/"low" bool -> FX FREQUENCY buttons,
-//   "output" -60..+6 dB trim (small knob, bottom-left).
-// There is no on/off parameter: the blue ON/OFF button is editor-side
-// state that parks "amount" at 0 and restores the last non-zero value,
-// exactly like punching the hardware button. It lights whenever amount
-// is non-zero, however that happened (knob, automation, preset).
+//   "output" -60..+6 dB trim, hidden (no dial), default 0.0 dB.
 
 namespace djdd_beat_fx_editor
 {
@@ -73,6 +72,19 @@ public:
     void resized() override;
 
     juce::Slider& getSlider() noexcept { return slider; }
+
+    /** Drop the parameter attachment so the editor can drive the
+        slider itself (needed when the presented range is a subset
+        of the parameter range, e.g. LEVEL/DEPTH per effect). */
+    void detachAttachment() { attachment.reset(); }
+
+    /** Present a new range/labels/arc without touching the
+        underlying parameter. */
+    void setDisplayRange (double min, double max,
+                          const juce::String& minLabel,
+                          const juce::String& maxLabel,
+                          int arcMode, bool centreDetent,
+                          std::function<juce::String (double)> formatValue);
 
 private:
     Options options;
@@ -179,7 +191,6 @@ private:
     void onTimerTick();
 
     void refreshFromParameters();
-    void toggleOnOff();
     void setChoiceIndex (const juce::String& paramId, int index);
     void setFloatValue (const juce::String& paramId, float value);
     int choiceIndex (const juce::String& paramId) const;
@@ -189,7 +200,6 @@ private:
 
     djdd_beat_fx_editor::EffectSelector effectSelector;
     djdd_beat_fx_editor::HardwareKnob amountKnob;  // LEVEL/DEPTH
-    djdd_beat_fx_editor::HardwareKnob outputKnob;  // OUTPUT trim
 
     std::array<std::unique_ptr<BacklitButton>, 9> beatButtons;
     std::unique_ptr<BacklitButton> beatPrevButton, beatNextButton;
@@ -198,19 +208,16 @@ private:
     std::array<std::unique_ptr<BacklitButton>, 3> bandButtons;
     std::array<std::unique_ptr<juce::ButtonParameterAttachment>, 3> bandAttachments;
 
-    std::unique_ptr<BacklitButton> onOffButton;
-
     juce::StringArray effectNames, beatNames;
     djdd_beat_fx_editor::PollTimer pollTimer;
 
-    // Editor-side ON/OFF memory: last non-zero amount, restored on ON.
-    float lastAmount = 50.0f;
     float cachedBpm = 120.0f;
-    int blinkPhase = 0;
+    int shownEffect = -1;          // effect the LEVEL/DEPTH range shows
+    bool updatingAmountKnob = false;
 
     // Section geometry, computed in resized(), drawn in paint().
     juce::Rectangle<int> panelBounds, headerBounds, lcdBounds, beatLabelBounds,
-                         freqLabelBounds, statusBounds;
+                         freqLabelBounds;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DjddBeatFxEditor)
 };

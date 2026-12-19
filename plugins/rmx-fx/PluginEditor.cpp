@@ -733,11 +733,6 @@ void DjddRmxFxEditor::paint (juce::Graphics& g)
     g.drawText ("ISOLATE FX",
                 isolatePanelBounds.withHeight (34).withTrimmedLeft (14),
                 juce::Justification::centredLeft, false);
-    g.setColour (printMuted);
-    g.setFont (printedFont (10.0f, true, 0.16f));
-    g.drawText ("BUILD UP / BREAK DOWN",
-                scenePanelBounds.withHeight (34).withTrimmedRight (14),
-                juce::Justification::centredRight, false);
 
     g.setFont (printedFont (10.5f, true, 0.20f));
     g.setColour (pioneerBlue.brighter (0.3f));

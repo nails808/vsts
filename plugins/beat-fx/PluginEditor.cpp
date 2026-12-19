@@ -73,12 +73,11 @@ juce::String signedPercent (double value)
     return (rounded > 0 ? "+" : "") + juce::String (rounded) + "%";
 }
 
-juce::String decibels (double value)
+juce::String percent (double value)
 {
-    if (value <= -59.95)
-        return juce::String::fromUTF8 ("-\xe2\x88\x9e dB");
-    return (value > 0.05 ? "+" : "") + juce::String (value, 1) + " dB";
+    return juce::String (juce::roundToInt (value)) + "%";
 }
+
 } // namespace
 
 namespace djdd_beat_fx_editor
@@ -206,6 +205,24 @@ HardwareKnob::HardwareKnob (juce::AudioProcessorValueTreeState& apvts,
     };
 
     addAndMakeVisible (slider);
+}
+
+void HardwareKnob::setDisplayRange (double min, double max,
+                                    const juce::String& minLabel,
+                                    const juce::String& maxLabel,
+                                    int arcMode, bool centreDetent,
+                                    std::function<juce::String (double)> formatValue)
+{
+    options.minLabel = minLabel;
+    options.maxLabel = maxLabel;
+    options.arcMode = arcMode;
+    options.centreDetent = centreDetent;
+    options.detentValue = 0.0;
+    options.formatValue = std::move (formatValue);
+    slider.getProperties().set ("arcMode", arcMode);
+    slider.setRange (min, max, 0.1);
+    slider.setDoubleClickReturnValue (true, 0.0);
+    repaint();
 }
 
 HardwareKnob::~HardwareKnob()
@@ -494,27 +511,47 @@ void EffectSelector::paint (juce::Graphics& g)
 
 //==============================================================================
 DjddBeatFxEditor::DjddBeatFxEditor (DjddBeatFxProcessor& processor)
-    : DjddEditorBase (processor, "DJM Beat FX", "Tempo-synced Beat FX - centre LEVEL/DEPTH = off"),
+    : DjddEditorBase (processor, "DJM Beat FX", ""),
       beatProcessor (processor),
       effectSelector (processor.apvts, "effect"),
       amountKnob (processor.apvts, "amount", "LEVEL/DEPTH",
-                  { "MIN", "MAX", amber, 1, true, 0.0, 2.0, signedPercent }),
-      outputKnob (processor.apvts, "output", "OUTPUT",
-                  { "-inf", "+6", printWhite, 2, false, 0.0, 0.0, decibels }),
+                  { "0%", "100%", amber, 2, true, 0.0, 2.0, percent }),
       effectNames (choiceNames (processor.apvts, "effect")),
       beatNames (choiceNames (processor.apvts, "beat"))
 {
     addAndMakeVisible (effectSelector);
     addAndMakeVisible (amountKnob);
-    addAndMakeVisible (outputKnob);
+
+    // LEVEL/DEPTH presents a per-effect subset of the amount
+    // parameter (0..100%, or -50..+50% for Pitch/Spiral/Helix), so
+    // the knob is synced manually instead of via attachment (an
+    // attachment would remap values across the slider range).
+    // 0% is off; anything above/below is on. There is no ON/OFF
+    // button and no OUTPUT dial (output trim parameter stays
+    // hidden/automatable, default 0.0 dB).
+    amountKnob.detachAttachment();
+    amountKnob.getSlider().onValueChange = [this]
+    {
+        auto& slider = amountKnob.getSlider();
+        if (! updatingAmountKnob && slider.isMouseButtonDown()
+            && slider.getValue() != 0.0 && std::abs (slider.getValue()) < 2.0)
+        {
+            updatingAmountKnob = true;
+            slider.setValue (0.0, juce::dontSendNotification);
+            updatingAmountKnob = false;
+        }
+        if (! updatingAmountKnob)
+            setFloatValue ("amount", (float) slider.getValue());
+        amountKnob.repaint();
+    };
 
     // BEAT fraction buttons: flat backlit keys, amber when selected.
     beatPrevButton = std::make_unique<BacklitButton> ("BEAT -", amber,
                                                       BacklitButton::Glyph::left);
     beatNextButton = std::make_unique<BacklitButton> ("BEAT +", amber,
                                                       BacklitButton::Glyph::right);
-    beatPrevButton->setTooltip ("Previous beat fraction");
-    beatNextButton->setTooltip ("Next beat fraction");
+    beatPrevButton->setTooltip ("Previous beat");
+    beatNextButton->setTooltip ("Next beat");
     beatPrevButton->onClick = [this] { setChoiceIndex ("beat", choiceIndex ("beat") - 1); };
     beatNextButton->onClick = [this] { setChoiceIndex ("beat", choiceIndex ("beat") + 1); };
     addAndMakeVisible (*beatPrevButton);
@@ -525,7 +562,7 @@ DjddBeatFxEditor::DjddBeatFxEditor (DjddBeatFxProcessor& processor)
         const auto label = i < beatNames.size() ? beatNames[i] : juce::String (i);
         beatButtons[(size_t) i] = std::make_unique<BacklitButton> (label, amber);
         beatButtons[(size_t) i]->setFontSize (11.5f);
-        beatButtons[(size_t) i]->setTooltip ("Beat fraction " + label);
+        beatButtons[(size_t) i]->setTooltip ("Beat " + label);
         beatButtons[(size_t) i]->onClick = [this, i] { setChoiceIndex ("beat", i); };
         addAndMakeVisible (*beatButtons[(size_t) i]);
     }
@@ -554,19 +591,8 @@ DjddBeatFxEditor::DjddBeatFxEditor (DjddBeatFxProcessor& processor)
         }
     }
 
-    // The big blue ON/OFF button. No parameter exists for it: it parks
-    // amount at centre-off and restores the last non-zero value.
-    onOffButton = std::make_unique<BacklitButton> ("ON/OFF", pioneerBlue);
-    onOffButton->setFontSize (15.0f);
-    onOffButton->setTooltip ("ON/OFF - parks LEVEL/DEPTH at centre-off, "
-                             "press again to restore the last value");
-    onOffButton->onClick = [this] { toggleOnOff(); };
-    addAndMakeVisible (*onOffButton);
 
-    if (const float amount = floatValue ("amount"); amount != 0.0f)
-        lastAmount = amount;
-
-    for (const char* id : { "effect", "beat", "amount", "high", "mid", "low", "output" })
+    for (const char* id : { "effect", "beat", "amount", "high", "mid", "low" })
         beatProcessor.apvts.addParameterListener (id, this);
     refreshFromParameters();
 
@@ -578,14 +604,14 @@ DjddBeatFxEditor::DjddBeatFxEditor (DjddBeatFxProcessor& processor)
     setSize (460, 680);
 
     pollTimer.onTick = [this] { onTimerTick(); };
-    pollTimer.startTimerHz (4); // BPM display, ON/OFF blink, automation poll
+    pollTimer.startTimerHz (4); // BPM display, automation poll
 }
 
 DjddBeatFxEditor::~DjddBeatFxEditor()
 {
     pollTimer.stopTimer();
     cancelPendingUpdate();
-    for (const char* id : { "effect", "beat", "amount", "high", "mid", "low", "output" })
+    for (const char* id : { "effect", "beat", "amount", "high", "mid", "low" })
         beatProcessor.apvts.removeParameterListener (id, this);
 }
 
@@ -626,20 +652,6 @@ void DjddBeatFxEditor::setFloatValue (const juce::String& paramId, float value)
     }
 }
 
-void DjddBeatFxEditor::toggleOnOff()
-{
-    const float amount = floatValue ("amount");
-    if (amount != 0.0f)
-    {
-        lastAmount = amount;
-        setFloatValue ("amount", 0.0f);
-    }
-    else
-    {
-        setFloatValue ("amount", lastAmount != 0.0f ? lastAmount : 50.0f);
-    }
-}
-
 void DjddBeatFxEditor::parameterChanged (const juce::String&, float)
 {
     // May arrive off the message thread (host automation).
@@ -654,7 +666,6 @@ void DjddBeatFxEditor::handleAsyncUpdate()
 void DjddBeatFxEditor::onTimerTick()
 {
     cachedBpm = (float) beatProcessor.hostBpm();
-    blinkPhase = (blinkPhase + 1) % 4;
     refreshFromParameters();
 }
 
@@ -664,15 +675,31 @@ void DjddBeatFxEditor::refreshFromParameters()
     for (int i = 0; i < (int) beatButtons.size(); ++i)
         beatButtons[(size_t) i]->setLit (i == beat);
 
-    const float amount = floatValue ("amount");
-    if (amount != 0.0f)
-        lastAmount = amount;
-
-    // Hardware ON/OFF blinks while the effect is engaged.
-    onOffButton->setLit (amount != 0.0f);
-    onOffButton->setGlowPulse (amount != 0.0f
-                                   ? (blinkPhase < 2 ? 1.0f : 0.45f)
-                                   : 1.0f);
+    // LEVEL/DEPTH range per effect: Pitch/Spiral/Helix are bipolar
+    // -50..+50% (sign = direction), everything else 0..100%.
+    // Default 0% = off in both. On effect switch, clamp the stored
+    // value into the new range so the knob never shows out-of-range.
+    const int effect = choiceIndex ("effect");
+    const bool bipolar = (effect == 4 || effect == 5 || effect == 6);
+    if (effect != shownEffect)
+    {
+        shownEffect = effect;
+        const float lo = bipolar ? -50.0f : 0.0f;
+        const float hi = bipolar ? 50.0f : 100.0f;
+        const float clamped = juce::jlimit (lo, hi, floatValue ("amount"));
+        if (clamped != floatValue ("amount"))
+            setFloatValue ("amount", clamped);
+        amountKnob.setDisplayRange (lo, hi,
+                                    bipolar ? "-50%" : "0%",
+                                    bipolar ? "+50%" : "100%",
+                                    bipolar ? 1 : 2, true,
+                                    bipolar ? signedPercent : percent);
+    }
+    updatingAmountKnob = true;
+    amountKnob.getSlider().setValue (floatValue ("amount"),
+                                     juce::dontSendNotification);
+    updatingAmountKnob = false;
+    amountKnob.repaint();
 
     repaint(); // LCD + selector print follow the parameters
 }
@@ -714,25 +741,18 @@ void DjddBeatFxEditor::resized()
     }
     inner.removeFromTop (6);
 
-    // FX FREQUENCY + ON/OFF row.
+    // FX FREQUENCY row: LOW / MID / HI across the full width.
     freqLabelBounds = inner.removeFromTop (18);
-    auto freqRow = inner.removeFromTop (50);
+    auto freqRow = inner.removeFromTop (56);
     {
         const int gap = 6;
-        const int onOffW = freqRow.getWidth() * 28 / 100;
-        const int bandW = (freqRow.getWidth() - onOffW - gap * 3) / 3;
+        const int bandW = (freqRow.getWidth() - gap * 2) / 3;
         for (auto& button : bandButtons)
         {
             button->setBounds (freqRow.removeFromLeft (bandW));
             freqRow.removeFromLeft (gap);
         }
-        onOffButton->setBounds (freqRow);
     }
-    inner.removeFromTop (6);
-
-    // Bottom row: OUTPUT trim knob left, tempo status print right.
-    outputKnob.setBounds (inner.removeFromLeft (inner.getWidth() * 38 / 100));
-    statusBounds = inner;
 }
 
 void DjddBeatFxEditor::paint (juce::Graphics& g)
@@ -795,34 +815,9 @@ void DjddBeatFxEditor::paint (juce::Graphics& g)
     g.setFont (printedFont (11.5f, true, 0.20f));
     g.drawText ("BEAT", beatLabelBounds.withTrimmedLeft (2),
                 juce::Justification::centredLeft, false);
-    g.setColour (printMuted);
-    g.setFont (printedFont (10.0f, true, 0.14f));
-    g.drawText ("FRACTION", beatLabelBounds.withTrimmedRight (2),
-                juce::Justification::centredRight, false);
-
     g.setColour (printWhite);
     g.setFont (printedFont (11.5f, true, 0.20f));
     g.drawText ("FX FREQUENCY", freqLabelBounds.withTrimmedLeft (2),
                 juce::Justification::centredLeft, false);
 
-    // ---- Bottom-right tempo status print ----
-    {
-        auto area = statusBounds.reduced (10, 6);
-        auto line = area.removeFromTop (22);
-        // AUTO BPM LED (host tempo is always the sync source).
-        const auto led = juce::Point<float> ((float) line.getX() + 6.0f,
-                                             (float) line.getCentreY());
-        g.setColour (amber);
-        g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre (led));
-        g.setColour (printWhite);
-        g.setFont (printedFont (11.0f, true, 0.16f));
-        g.drawText ("AUTO BPM", line.withTrimmedLeft (20),
-                    juce::Justification::centredLeft, false);
-        g.setColour (printMuted);
-        g.setFont (printedFont (10.5f, false, 0.04f));
-        g.drawText ("Host tempo - centre LEVEL/DEPTH is dry",
-                    area.removeFromTop (20), juce::Justification::centredLeft, false);
-        g.drawText ("Sign sets pitch direction on PITCH / SPIRAL / HELIX",
-                    area.removeFromTop (20), juce::Justification::centredLeft, false);
-    }
 }

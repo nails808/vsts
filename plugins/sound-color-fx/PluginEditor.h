@@ -13,7 +13,7 @@
 // big COLOR knob (LOW bottom-left, HI bottom-right, centre = off; no
 // "LOCK" marking), then six flat backlit rectangular effect buttons in
 // 2 columns x 3 rows, Pioneer style: the selected button glows white,
-// the rest sit dim. A small OUTPUT trim knob sits at the bottom.
+// the rest sit dim. No OUTPUT knob (hidden trim, 0.0 dB default).
 // Everything is drawn in code; no assets.
 //
 // Parameters (see PluginProcessor.cpp):
@@ -21,7 +21,7 @@
 //             Crush, Filter } -- note the choice order differs from the
 //             button layout order; see kButtonChoiceIndex in the .cpp.
 //   "color"   -100..+100, centre (0) = off.
-//   "output"  -60..+6 dB trim, default 0 dB.
+//   "output"  -60..+6 dB trim, hidden, default 0.0 dB.
 
 namespace djdd_sound_color_fx_editor
 {
@@ -152,7 +152,6 @@ private:
     std::atomic<float>* effectValue = nullptr;
 
     djdd_sound_color_fx_editor::StripKnob colorKnob;
-    djdd_sound_color_fx_editor::StripKnob outputKnob;
     std::array<std::unique_ptr<djdd_sound_color_fx_editor::EffectButton>, 6> effectButtons;
 
     // Section divider heights, set in resized(), drawn in paint().

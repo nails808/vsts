@@ -30,7 +30,12 @@ DjddBeatFxProcessor::ParameterLayout DjddBeatFxProcessor::createParameterLayout(
     layout.add (std::make_unique<AudioParameterChoice> (
         ParameterID { "beat", 1 }, "Beat",
         StringArray { "1/16", "1/8", "1/4", "1/2", "3/4", "1/1", "2/1", "4/1", "8/1", "16/1" }, 5));
-    // Amount: -100..+100, centre (0) = off for all effects (see header).
+    // Amount (LEVEL/DEPTH): stored -100..+100 so existing automation
+    // and presets keep working, but presented/mapped per effect:
+    // Delay/Echo/Ping Pong/Reverb/Flanger/Phaser/Filter/Trans/Roll
+    // use 0..100% (0 = off, anything above = on); Pitch/Spiral/Helix
+    // use -50..+50% (0 = off, sign sets direction). Values outside an
+    // effect's range are clamped in the DSP mapping below.
     layout.add (std::make_unique<AudioParameterFloat> (
         ParameterID { "amount", 1 }, "Amount",
         NormalisableRange<float> (-100.0f, 100.0f, 0.1f), 0.0f));
@@ -87,9 +92,23 @@ void DjddBeatFxProcessor::prepareAudio (double sampleRate, int /*samplesPerBlock
     amountSmooth.reset (sampleRate, 0.03);
     outputSmooth.reset (sampleRate, 0.03);
     delaySamplesSmooth.reset (sampleRate, 0.05); // glide = tape-style pitch bend on Beat change
-    amountSmooth.setCurrentAndTargetValue (pAmount->load() * 0.01f);
+    amountSmooth.setCurrentAndTargetValue (mappedAmount());
     outputSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pOutput->load(), -60.0f));
     delaySamplesSmooth.setCurrentAndTargetValue ((float) (sampleRate * 0.5));
+}
+
+float DjddBeatFxProcessor::mappedAmount (int effect) const
+{
+    const float raw = pAmount->load(); // percent, stored -100..+100
+    const bool bipolar = (effect == fxPitch || effect == fxSpiral
+                          || effect == fxHelix);
+    return bipolar ? juce::jlimit (-50.0f, 50.0f, raw) / 50.0f   // -1..+1
+                   : juce::jlimit (0.0f, 100.0f, raw) / 100.0f;  // 0..1, 0 = off
+}
+
+float DjddBeatFxProcessor::mappedAmount() const
+{
+    return mappedAmount (juce::jlimit (0, 11, (int) std::round (pEffect->load())));
 }
 
 void DjddBeatFxProcessor::clearEffectState()
@@ -143,12 +162,12 @@ void DjddBeatFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::
     if (playing && ! wasPlaying) lfoPhase = 0.0f;
     wasPlaying = playing;
 
-    amountSmooth.setTargetValue (pAmount->load() * 0.01f);   // -1..+1
+    amountSmooth.setTargetValue (mappedAmount (effect));
     outputSmooth.setTargetValue (juce::Decibels::decibelsToGain (pOutput->load(), -60.0f));
 
     // Per-block effect constants derived from (unsmoothed) depth; the
     // audible gains below use the smoothed amount per sample.
-    const float amountTarget = pAmount->load() * 0.01f;
+    const float amountTarget = mappedAmount (effect);
     const float depthTarget = std::abs (amountTarget);
 
     // Reverb: on hardware BEAT/TIME sets reverberation level 1..100%

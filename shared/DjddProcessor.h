@@ -15,10 +15,9 @@
     name and demo serial, then implement processAudio() (and optionally
     prepareAudio() and createEditor()).
 
-    Licensing gate: when the plugin is not activated the audio still
-    processes normally, but every 20 seconds a 0.5 second soft filtered
-    noise burst at roughly -18 dBFS fades in and out over the signal.
-    Licensed and demo-serial activations are clean. See README.md.
+    Licensing gate: paid licence only. Unlicensed = silence (no
+    processing) and the splash stays up; Bobby's demo serials count
+    as valid licences. See README.md.
 */
 class DjddProcessor : public juce::AudioProcessor
 {
@@ -85,12 +84,7 @@ protected:
                                juce::MidiBuffer& midiMessages) = 0;
 
 private:
-    // Unlicensed noise-burst state (see processBlock).
-    std::int64_t samplesRendered = 0;
-    std::array<float, 2> noiseFilterState { 0.0f, 0.0f };
-    std::uint32_t noiseRandomState = 0x2545F491u;
 
-    float nextNoiseSample();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DjddProcessor)
 };

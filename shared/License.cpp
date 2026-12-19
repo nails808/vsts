@@ -15,7 +15,7 @@ struct LicenseManager::State
     std::atomic<bool> activated { false };
 
     mutable juce::CriticalSection statusLock;
-    juce::String status { "Demo mode - not activated" };
+    juce::String status { "Unlicensed" };
 
     void setStatus (const juce::String& newStatus)
     {
@@ -229,9 +229,9 @@ void LicenseManager::tryActivate (const juce::String& serial,
         && normaliseSerial (trimmed) == normaliseSerial (state->demoSerial))
     {
         state->activated = true;
-        state->setStatus ("Demo licence active");
+        state->setStatus ("Licenced");
         saveCachedActivation (state->productName, state->gumroadProductId, trimmed);
-        finishOnMessageThread (true, "Demo licence active - enjoy.");
+        finishOnMessageThread (true, "Licenced - enjoy.");
         return;
     }
 
@@ -255,7 +255,7 @@ void LicenseManager::tryActivate (const juce::String& serial,
         }
         else
         {
-            sharedState->setStatus ("Demo mode - not activated");
+            sharedState->setStatus ("Unlicensed");
         }
 
         finishOnMessageThread (result.success, result.message);

@@ -38,7 +38,7 @@ public:
         or the DJDD_LICENSE_BYPASS env var has unlocked the plugin. */
     bool isActivated() const;
 
-    /** Human-readable state for the UI, e.g. "Licensed", "Demo mode". */
+    /** Human-readable state for the UI, e.g. "Licenced", "Unlicensed". */
     juce::String statusText() const;
 
     /** Attempts to activate with the given serial / licence key.

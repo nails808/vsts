@@ -84,9 +84,9 @@ private:
 
 //==============================================================================
 /**
-    Shared editor shell for every DJDD plugin: header with the DJDD logo,
-    product title and subtitle, a footer, resizable window, and the
-    activation overlay (serial entry, Activate, Buy link, Continue demo).
+    Shared editor shell for every DJDD plugin: no top bar; a footer
+    (licence status, centred plugin name, DJDD), resizable window, and the
+    Acid Flyer activation splash (serial entry, Activate, Buy link; no demo mode).
 
     Subclasses add their controls as children and position them inside
     contentArea() from their own resized(). Calling
@@ -108,7 +108,7 @@ public:
     void resized() override;
 
 protected:
-    /** The area below the header and above the footer for plugin controls. */
+    /** The area above the footer for plugin controls. */
     juce::Rectangle<int> contentArea();
 
     DjddProcessor& djddProcessor;
@@ -123,7 +123,6 @@ private:
     juce::String subtitle;
     DjddLookAndFeel lookAndFeel;
     std::unique_ptr<ActivationOverlay> overlay;
-    bool overlayDismissed = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DjddEditorBase)
 };

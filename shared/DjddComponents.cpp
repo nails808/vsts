@@ -133,108 +133,234 @@ void DjddCombo::resized()
                                                     juce::jmin (30, area.getHeight())));
 }
 
+namespace
+{
+// Splash concept B "Acid Flyer": flat acid yellow, black type, hard
+// rules, monospace detail. No gradients, no glow, square corners.
+const juce::Colour acidYellow { 0xffe4ff00 };
+const juce::Colour flyerBlack { 0xff0d0d0b };
+const juce::Colour flyerRed   { 0xffb81f12 };
+
+juce::Font monoFont (float size, bool bold = true)
+{
+    return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(),
+                                          size, bold ? juce::Font::bold
+                                                     : juce::Font::plain));
+}
+
+class AcidFlyerLookAndFeel final : public juce::LookAndFeel_V4
+{
+public:
+    void drawButtonBackground (juce::Graphics& g, juce::Button& button,
+                               const juce::Colour& backgroundColour,
+                               bool highlighted, bool down) override
+    {
+        auto bounds = button.getLocalBounds().toFloat().reduced (1.0f);
+        auto colour = backgroundColour;
+        if (down) colour = colour.brighter (0.25f);
+        else if (highlighted) colour = colour.brighter (0.12f);
+        if (! button.isEnabled()) colour = colour.withAlpha (0.45f);
+        g.setColour (colour);
+        g.fillRect (bounds);
+        g.setColour (flyerBlack);
+        g.drawRect (bounds, 2.0f);
+    }
+
+    juce::Font getTextButtonFont (juce::TextButton&, int height) override
+    {
+        return monoFont (juce::jmin (14.0f, height * 0.42f));
+    }
+
+    void drawButtonText (juce::Graphics& g, juce::TextButton& button,
+                         bool, bool) override
+    {
+        g.setColour (button.findColour (button.getToggleState()
+                                            ? juce::TextButton::textColourOnId
+                                            : juce::TextButton::textColourOffId));
+        g.setFont (getTextButtonFont (button, button.getHeight()));
+        g.drawText (button.getButtonText(), button.getLocalBounds(),
+                    juce::Justification::centred, false);
+    }
+
+    void fillTextEditorBackground (juce::Graphics& g, int width, int height,
+                                   juce::TextEditor&) override
+    {
+        g.setColour (acidYellow);
+        g.fillRect (0, 0, width, height);
+    }
+
+    void drawTextEditorOutline (juce::Graphics& g, int width, int height,
+                                juce::TextEditor& editor) override
+    {
+        g.setColour (flyerBlack);
+        g.drawRect (juce::Rectangle<int> (0, 0, width, height).toFloat()
+                        .reduced (1.0f),
+                    editor.hasKeyboardFocus (true) ? 3.0f : 2.0f);
+    }
+};
+} // namespace
+
 //==============================================================================
-// Activation overlay: dims the editor and offers serial entry, a Buy link
-// and a "Continue demo" escape hatch so it never blocks the plugin for good
-// (the unlicensed noise bursts keep running in demo mode).
+// Activation overlay (Acid Flyer splash): paid licence only, no demo
+// mode. Serial entry + Activate + Buy link; unlicensed audio is silence.
 class DjddEditorBase::ActivationOverlay : public juce::Component
 {
 public:
     explicit ActivationOverlay (DjddProcessor& processorIn)
         : processor (processorIn)
     {
-        titleLabel.setText ("ACTIVATE " + processor.license.productName.toUpperCase(),
-                            juce::dontSendNotification);
-        titleLabel.setJustificationType (juce::Justification::centred);
-        titleLabel.setColour (juce::Label::textColourId, DjddColours::text);
-        titleLabel.setFont (juce::FontOptions (16.0f).withStyle ("Bold"));
+        setLookAndFeel (&acidLookAndFeel);
 
-        blurbLabel.setText ("Enter your Gumroad licence key, or continue in demo mode.\n"
-                            "Demo mode processes audio normally with a soft noise "
-                            "burst every 20 seconds.",
-                            juce::dontSendNotification);
-        blurbLabel.setJustificationType (juce::Justification::centred);
-        blurbLabel.setColour (juce::Label::textColourId, DjddColours::muted);
-        blurbLabel.setFont (juce::FontOptions (12.0f));
+        serialLabel.setText ("PASTE YOUR SERIAL", juce::dontSendNotification);
+        serialLabel.setJustificationType (juce::Justification::centredLeft);
+        serialLabel.setColour (juce::Label::textColourId, flyerBlack);
+        serialLabel.setFont (monoFont (11.0f));
+        serialLabel.setInterceptsMouseClicks (false, false);
 
-        serialEditor.setTextToShowWhenEmpty ("Licence key", DjddColours::muted);
-        serialEditor.setFont (juce::FontOptions (14.0f));
-        serialEditor.setJustification (juce::Justification::centred);
+        serialEditor.setTextToShowWhenEmpty ("XXXX-XXXX-XXXX-XXXX",
+                                             flyerBlack.withAlpha (0.45f));
+        serialEditor.setFont (monoFont (15.0f));
+        serialEditor.setJustification (juce::Justification::centredLeft);
+        serialEditor.setColour (juce::TextEditor::textColourId, flyerBlack);
+        serialEditor.setColour (juce::TextEditor::backgroundColourId, acidYellow);
+        serialEditor.setColour (juce::TextEditor::outlineColourId, flyerBlack);
+        serialEditor.setColour (juce::TextEditor::focusedOutlineColourId, flyerBlack);
+        serialEditor.setColour (juce::TextEditor::highlightColourId, flyerBlack);
+        serialEditor.setColour (juce::TextEditor::highlightedTextColourId, acidYellow);
+        serialEditor.setColour (juce::CaretComponent::caretColourId, flyerBlack);
+        serialEditor.setIndents (10, 6);
         serialEditor.onReturnKey = [this] { attemptActivation(); };
 
-        activateButton.setButtonText ("Activate");
+        activateButton.setButtonText ("ACTIVATE");
+        activateButton.setColour (juce::TextButton::buttonColourId, flyerBlack);
+        activateButton.setColour (juce::TextButton::textColourOffId, acidYellow);
+        activateButton.setColour (juce::TextButton::textColourOnId, acidYellow);
         activateButton.onClick = [this] { attemptActivation(); };
 
-        demoButton.setButtonText ("Continue demo");
-        demoButton.onClick = [this]
-        {
-            if (onContinueDemo != nullptr)
-                onContinueDemo();
-        };
 
         statusLabel.setText (processor.license.statusText(), juce::dontSendNotification);
-        statusLabel.setJustificationType (juce::Justification::centred);
-        statusLabel.setColour (juce::Label::textColourId, DjddColours::muted);
-        statusLabel.setFont (juce::FontOptions (12.0f));
+        statusLabel.setJustificationType (juce::Justification::centredLeft);
+        statusLabel.setColour (juce::Label::textColourId, flyerBlack);
+        statusLabel.setFont (monoFont (12.0f));
 
-        buyLink.setButtonText ("Buy at djdd.online");
+        buyLink.setButtonText (juce::String::fromUTF8 ("Get a licence \xe2\x80\x94 US$20"));
         buyLink.setURL (juce::URL ("https://djdd.online"));
-        buyLink.setFont (juce::FontOptions (13.0f).withStyle ("Bold"), false);
+        buyLink.setFont (monoFont (12.0f), false);
+        buyLink.setColour (juce::HyperlinkButton::textColourId, flyerBlack);
+        buyLink.setJustificationType (juce::Justification::centred);
 
-        addAndMakeVisible (titleLabel);
-        addAndMakeVisible (blurbLabel);
+        addAndMakeVisible (serialLabel);
         addAndMakeVisible (serialEditor);
         addAndMakeVisible (activateButton);
-        addAndMakeVisible (demoButton);
         addAndMakeVisible (statusLabel);
         addAndMakeVisible (buyLink);
 
         setInterceptsMouseClicks (true, true);
     }
 
-    std::function<void()> onContinueDemo;
+    ~ActivationOverlay() override { setLookAndFeel (nullptr); }
+
     std::function<void()> onActivated;
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (juce::Colours::black.withAlpha (0.72f));
+        g.fillAll (acidYellow);
+        g.setColour (flyerBlack);
 
-        auto panel = panelBounds().toFloat().reduced (0.5f);
-        g.setColour (DjddColours::panel);
-        g.fillRoundedRectangle (panel, 12.0f);
-        g.setColour (DjddColours::accentDim);
-        g.drawRoundedRectangle (panel, 12.0f, 1.0f);
+        auto area = getLocalBounds().reduced (22, 16);
+
+        // Row 1: monospace masthead over a hard 3px rule.
+        auto row1 = area.removeFromTop (18);
+        g.setFont (monoFont (10.5f));
+        g.drawText ("DJDD AUDIO", row1, juce::Justification::centredLeft, false);
+        g.drawText ("CLUB HARDWARE SERIES", row1, juce::Justification::centred, false);
+        g.drawText ("VST3 / AU", row1, juce::Justification::centredRight, false);
+        g.fillRect (area.getX(), row1.getBottom() + 8, area.getWidth(), 3);
+
+        // Smiley at full size + DJDD flyer type + product name.
+        auto mid = area.withTrimmedTop (30);
+        const int smileySize = juce::jlimit (84, 168,
+                                             juce::jmin (mid.getHeight() / 3,
+                                                         mid.getWidth() / 3));
+        auto smiley = juce::Rectangle<int> (smileySize, smileySize)
+                          .withPosition (mid.getX(), mid.getY());
+        drawSmiley (g, smiley.toFloat());
+
+        auto type = mid.withTrimmedLeft (smileySize + 22);
+        const float bigSize = juce::jlimit (44.0f, 104.0f,
+                                            (float) type.getWidth() * 0.34f);
+        g.setFont (juce::Font (juce::FontOptions (bigSize).withStyle ("Bold")));
+        g.drawText ("DJDD", type.removeFromTop (juce::roundToInt (bigSize * 0.95f)),
+                    juce::Justification::topLeft, false);
+        const auto productName = processor.license.productName.toUpperCase();
+        float nameSize = bigSize * 0.30f;
+        while (nameSize > 10.0f
+               && juce::GlyphArrangement::getStringWidth (
+                      juce::Font (juce::FontOptions (nameSize).withStyle ("Bold")),
+                      productName) > (float) type.getWidth())
+            nameSize -= 1.0f;
+        g.setFont (juce::Font (juce::FontOptions (nameSize).withStyle ("Bold")));
+        g.drawText (productName,
+                    type.removeFromTop (juce::roundToInt (bigSize * 0.42f)),
+                    juce::Justification::topLeft, false);
+
+        // Black plugin bar.
+        auto bar = juce::Rectangle<int> (area.getX(),
+                                         mid.getY() + smileySize + 18,
+                                         area.getWidth(), 64);
+        g.fillRect (bar);
+        g.setColour (acidYellow);
+        g.setFont (monoFont (13.0f));
+        auto barText = bar.reduced (18, 8);
+        g.drawText (processor.license.isActivated() ? "LICENCED" : "UNLICENSED",
+                    barText.removeFromTop (24),
+                    juce::Justification::centredLeft, false);
+        g.drawText ("ONE SERIAL. YOURS FOR GOOD.", barText,
+                    juce::Justification::centredLeft, false);
+        g.setColour (flyerBlack);
+    }
+
+    static void drawSmiley (juce::Graphics& g, juce::Rectangle<float> bounds)
+    {
+        const float s = bounds.getWidth() / 100.0f;
+        auto at = [&] (float x, float y) {
+            return juce::Point<float> (bounds.getX() + x * s, bounds.getY() + y * s);
+        };
+        g.setColour (flyerBlack);
+        g.drawEllipse (bounds.reduced (4.0f * s), 5.0f * s);
+        for (float cx : { 34.0f, 66.0f })
+            g.fillEllipse (juce::Rectangle<float> (12.0f * s, 24.0f * s)
+                               .withCentre (at (cx, 40.0f)));
+        juce::Path mouth;
+        mouth.startNewSubPath (at (20.0f, 60.0f));
+        mouth.quadraticTo (at (50.0f, 92.0f), at (80.0f, 60.0f));
+        g.strokePath (mouth, juce::PathStrokeType (7.0f * s,
+                                                   juce::PathStrokeType::curved,
+                                                   juce::PathStrokeType::rounded));
     }
 
     void resized() override
     {
-        auto area = panelBounds().reduced (28, 22);
+        auto area = getLocalBounds().reduced (22, 16);
+        const int smileySize = juce::jlimit (84, 168,
+                                             juce::jmin ((getHeight() - 32) / 3,
+                                                         (getWidth() - 44) / 3));
+        // Masthead (18+11) + mid (30 + smiley) + status block (18+64).
+        area.removeFromTop (29 + 30 + smileySize + 18 + 64 + 22);
 
-        titleLabel.setBounds (area.removeFromTop (24));
-        area.removeFromTop (6);
-        blurbLabel.setBounds (area.removeFromTop (44));
-        area.removeFromTop (12);
-        serialEditor.setBounds (area.removeFromTop (36));
-        area.removeFromTop (12);
-
-        auto buttonRow = area.removeFromTop (36);
-        activateButton.setBounds (buttonRow.removeFromLeft (buttonRow.getWidth() / 2 - 6));
-        demoButton.setBounds (buttonRow.withTrimmedLeft (12));
-
+        serialLabel.setBounds (area.removeFromTop (18));
+        area.removeFromTop (8);
+        serialEditor.setBounds (area.removeFromTop (52));
+        area.removeFromTop (14);
+        activateButton.setBounds (area.removeFromTop (52).removeFromLeft (220));
         area.removeFromTop (10);
         statusLabel.setBounds (area.removeFromTop (20));
-        buyLink.setBounds (area.removeFromTop (24));
+
+        auto foot = getLocalBounds().reduced (22, 16).removeFromBottom (40);
+        buyLink.setBounds (foot.withSizeKeepingCentre (260, 40));
     }
 
 private:
-    juce::Rectangle<int> panelBounds() const
-    {
-        const auto width = juce::jmin (460, getWidth() - 40);
-        const auto height = juce::jmin (330, getHeight() - 40);
-        return getLocalBounds().withSizeKeepingCentre (juce::jmax (width, 200),
-                                                       juce::jmax (height, 200));
-    }
-
     void attemptActivation()
     {
         const auto serial = serialEditor.getText().trim();
@@ -259,8 +385,7 @@ private:
                 safeThis->activateButton.setEnabled (true);
                 safeThis->statusLabel.setText (message, juce::dontSendNotification);
                 safeThis->statusLabel.setColour (juce::Label::textColourId,
-                                                 success ? DjddColours::accent
-                                                         : DjddColours::muted);
+                                                 success ? flyerBlack : flyerRed);
 
                 if (success && safeThis->onActivated != nullptr)
                     safeThis->onActivated();
@@ -268,11 +393,10 @@ private:
     }
 
     DjddProcessor& processor;
-    juce::Label titleLabel;
-    juce::Label blurbLabel;
+    AcidFlyerLookAndFeel acidLookAndFeel;
+    juce::Label serialLabel;
     juce::TextEditor serialEditor;
     juce::TextButton activateButton;
-    juce::TextButton demoButton;
     juce::Label statusLabel;
     juce::HyperlinkButton buyLink;
 
@@ -293,11 +417,6 @@ DjddEditorBase::DjddEditorBase (DjddProcessor& processorIn,
     setResizable (true, true);
     setResizeLimits (480, 320, 1600, 1200);
 
-    overlay->onContinueDemo = [this]
-    {
-        overlayDismissed = true;
-        overlay->setVisible (false);
-    };
     overlay->onActivated = [this]
     {
         overlay->setVisible (false);
@@ -321,14 +440,14 @@ DjddEditorBase::~DjddEditorBase()
 
 juce::Rectangle<int> DjddEditorBase::contentArea()
 {
-    constexpr int headerHeight = 66;
+    // No top bar: controls fill the window above the footer.
     constexpr int footerHeight = 26;
     constexpr int margin = 16;
 
     return { margin,
-             headerHeight + 10,
+             10,
              juce::jmax (0, getWidth() - margin * 2),
-             juce::jmax (0, getHeight() - headerHeight - footerHeight - 20) };
+             juce::jmax (0, getHeight() - footerHeight - 20) };
 }
 
 void DjddEditorBase::paint (juce::Graphics& g)
@@ -345,47 +464,29 @@ void DjddEditorBase::paint (juce::Graphics& g)
     g.fillRect (getLocalBounds());
 
     constexpr int margin = 18;
-    auto header = getLocalBounds().removeFromTop (66).reduced (margin, 0);
 
-    // DJDD logo, amber, left.
-    g.setColour (accent);
-    g.setFont (juce::FontOptions (26.0f).withStyle ("Bold"));
-    g.drawText ("DJDD", header.removeFromLeft (104),
-                juce::Justification::centredLeft, false);
-
-    // Product title + subtitle.
-    auto titleArea = header;
-    g.setColour (text);
-    g.setFont (juce::FontOptions (19.0f).withStyle ("Bold"));
-    g.drawText (title.toUpperCase(), titleArea.removeFromTop (38),
-                juce::Justification::bottomLeft, false);
-
-    g.setColour (muted);
-    g.setFont (juce::FontOptions (12.0f));
-    g.drawText (subtitle, titleArea,
-                juce::Justification::topLeft, false);
-
-    // Amber rule under the header.
-    g.setColour (accent.withAlpha (0.75f));
-    g.fillRect (margin, 66, getWidth() - margin * 2, 2);
-
-    // Footer.
+    // Footer: licence status left, plugin name centred, DJDD right,
+    // all vertically centred on the same line.
     auto footer = getLocalBounds().removeFromBottom (26).reduced (margin, 0);
     g.setColour (muted.withAlpha (0.8f));
     g.setFont (juce::FontOptions (10.0f).withStyle ("Bold"));
-    g.drawText ("DJDD", footer, juce::Justification::centredRight, false);
-    g.drawText (djddProcessor.license.isActivated() ? "LICENSED" : "DEMO",
+    g.drawText (djddProcessor.license.isActivated() ? "Licenced" : "Unlicenced",
                 footer, juce::Justification::centredLeft, false);
+    g.setColour (text.withAlpha (0.85f));
+    g.drawText (title.toUpperCase(), footer, juce::Justification::centred, false);
+    g.setColour (muted.withAlpha (0.8f));
+    g.drawText ("DJDD", footer, juce::Justification::centredRight, false);
 
     // Keep the overlay covering the window even if a subclass resized()
     // does not call DjddEditorBase::resized().
-    if (overlay->getBounds() != getLocalBounds())
-        overlay->setBounds (getLocalBounds());
+    const auto overlayBounds = getLocalBounds().withTrimmedBottom (26);
+    if (overlay->getBounds() != overlayBounds)
+        overlay->setBounds (overlayBounds);
 }
 
 void DjddEditorBase::resized()
 {
-    overlay->setBounds (getLocalBounds());
+    overlay->setBounds (getLocalBounds().withTrimmedBottom (26));
     overlay->toFront (false);
 }
 
@@ -396,7 +497,7 @@ void DjddEditorBase::timerCallback()
 
 void DjddEditorBase::refreshOverlayVisibility()
 {
-    const bool shouldShow = ! djddProcessor.license.isActivated() && ! overlayDismissed;
+    const bool shouldShow = ! djddProcessor.license.isActivated();
 
     if (overlay->isVisible() != shouldShow)
     {

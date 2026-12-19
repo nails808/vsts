@@ -380,18 +380,17 @@ void EffectButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
 
 //==============================================================================
 DjddSoundColorFxEditor::DjddSoundColorFxEditor (DjddSoundColorFxProcessor& processor)
-    : DjddEditorBase (processor, "Sound Color FX", "Centre = off"),
+    : DjddEditorBase (processor, "Sound Color FX", ""),
       fxProcessor (processor),
       effectParameter (dynamic_cast<juce::AudioParameterChoice*> (
           processor.apvts.getParameter ("effect"))),
       effectValue (processor.apvts.getRawParameterValue ("effect")),
       colorKnob (processor.apvts, "color", "COLOR",
-                 djdd_sound_color_fx_editor::StripKnob::Kind::color),
-      outputKnob (processor.apvts, "output", "OUTPUT",
-                  djdd_sound_color_fx_editor::StripKnob::Kind::output)
+                 djdd_sound_color_fx_editor::StripKnob::Kind::color)
 {
     addAndMakeVisible (colorKnob);
-    addAndMakeVisible (outputKnob);
+    // No OUTPUT knob: output trim parameter stays hidden/automatable,
+    // default 0.0 dB.
 
     for (size_t i = 0; i < effectButtons.size(); ++i)
     {
@@ -470,7 +469,7 @@ void DjddSoundColorFxEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.12f));
     g.drawRoundedRectangle (panel.reduced (0.5f), 10.0f, 1.0f);
 
-    // Printed section divider lines (knob / buttons / output).
+    // Printed section divider line (knob / buttons).
     for (const int y : { dividerY1, dividerY2 })
     {
         if (y <= 0)
@@ -496,12 +495,11 @@ void DjddSoundColorFxEditor::resized()
     strip.removeFromBottom (padBottom);
 
     // Proportions of the strip height: big COLOR knob, button grid,
-    // small output trim, with printed dividers in the gaps.
+    // with a printed divider in the gap.
     const int totalH = strip.getHeight();
-    const int colorH = juce::roundToInt ((float) totalH * 0.380f);
-    const int gridH = juce::roundToInt ((float) totalH * 0.375f);
-    const int gapH = juce::roundToInt ((float) totalH * 0.038f);
-    const int outputH = totalH - colorH - gridH - gapH * 2;
+    const int gapH = juce::roundToInt ((float) totalH * 0.045f);
+    const int colorH = juce::roundToInt ((float) (totalH - gapH) * 0.50f);
+    const int gridH = totalH - gapH - colorH;
 
     colorKnob.setBounds (strip.removeFromTop (colorH));
     dividerY1 = strip.getY() + gapH / 2;
@@ -522,12 +520,5 @@ void DjddSoundColorFxEditor::resized()
                                      buttonW, buttonH);
     }
 
-    dividerY2 = strip.getY() + gapH / 2;
-    strip.removeFromTop (gapH);
-
-    // Output trim: small knob centred in the remaining space.
-    const int outputW = juce::jmin (strip.getWidth(),
-                                    juce::roundToInt (190.0f * scale));
-    outputKnob.setBounds (strip.removeFromTop (outputH)
-                              .withSizeKeepingCentre (outputW, outputH));
+    dividerY2 = 0;
 }

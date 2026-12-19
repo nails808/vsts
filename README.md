@@ -12,37 +12,30 @@ are universal (Apple Silicon + Intel).
 | DJM Beat FX | `beat-fx` | 20 | VST3 / AU / Standalone | Pioneer DJM beat-synced FX section |
 | DJM Sound Color FX | `sound-color-fx` | 20 | VST3 / AU / Standalone | Pioneer DJM Sound Color FX |
 | RMX FX | `rmx-fx` | 20 | VST3 / AU / Standalone | Pioneer RMX-1000 performance FX |
-| Xone EQ | `xone-eq` | 15 | VST3 / AU / Standalone | Allen & Heath Xone 4-band EQ |
-| DJM EQ | `djm-eq` | 15 | VST3 / AU / Standalone | Pioneer DJM 3-band EQ |
+| Xone EQ | `xone-eq` | 20 | VST3 / AU / Standalone | Allen & Heath Xone 4-band EQ |
+| DJM EQ | `djm-eq` | 20 | VST3 / AU / Standalone | Pioneer DJM 3-band EQ |
 | XONE FX | `xone-fx` | 20 | VST3 / AU / Standalone | Allen & Heath Xone filter/FX |
-| MODEL 1 | `model-1` | 15 | VST3 / AU / Standalone | PLAYdifferently MODEL 1 channel strip |
-| UREI 1620 | `urei-1620` | 15 | VST3 / AU / Standalone | UREI 1620 rotary mixer channel |
+| MODEL 1 | `model-1` | 20 | VST3 / AU / Standalone | PLAYdifferently MODEL 1 channel strip |
+| UREI 1620 | `urei-1620` | 20 | VST3 / AU / Standalone | UREI 1620 rotary mixer channel |
 | DD-8 | `dd-8` | 20 | VST3 / AU / Standalone | Boss DD-8 digital delay |
 | RV-6 | `rv-6` | 20 | VST3 / AU / Standalone | Boss RV-6 reverb |
 | RE-2 | `re-2` | 20 | VST3 / AU / Standalone | Boss RE-2 Space Echo |
 
 All plugins are stereo/mono-in, same-channel-count-out effects (no MIDI).
 
-Pricing: mixers (Xone EQ, DJM EQ, MODEL 1, UREI 1620) US$15; effects
-(DJM Beat FX, DJM Sound Color FX, RMX FX, XONE FX) US$20; guitar pedals
-(DD-8, RV-6, RE-2) US$20. These are sold as separate Gumroad VST
+Pricing: all VSTs US$20 (mixers, effects and guitar pedals alike). These are sold as separate Gumroad VST
 products (not the Max for Live listings). Licence verification currently
 compiles in the Max for Live Gumroad product IDs; swap each plugin's
 product ID to its new VST Gumroad product ID once those products are
 created, then rebuild/re-release.
 
-## Demo mode and licensing
+## Licensing (paid only, no demo mode)
 
-Every plugin runs in **demo mode** until activated:
+Unlicensed plugins output **silence** (no processing) and show the Acid
+Flyer splash until a serial is entered. There is no demo mode and no
+way to dismiss the splash without activating.
 
-- Audio processes completely normally.
-- Every **20 seconds**, a **0.5 second** burst of soft filtered noise at
-  roughly **−18 dBFS** fades in and out over the signal. The first burst
-  lands 20 seconds after the plugin loads.
-- The activation panel can be dismissed with **Continue demo** — the
-  plugin stays fully usable, bursts included.
-
-Activation accepts two kinds of key, entered in the activation panel:
+Activation accepts two kinds of key, entered on the splash:
 
 1. **Gumroad licence key** — verified online against
    `https://api.gumroad.com/v2/licenses/verify` (the purchase must not be
@@ -50,8 +43,8 @@ Activation accepts two kinds of key, entered in the activation panel:
    `<user app data>/DJDD/<Product>-license.txt` (serial + SHA-256 hash of
    serial + product ID + salt), so the plugin stays licensed offline
    afterwards.
-2. **Demo serial** — a per-product serial accepted offline, exact match,
-   case-insensitive. No noise bursts while a demo serial is active.
+2. **Bobby's demo serial** — a per-product serial accepted offline as a
+   valid licence, exact match, case-insensitive (for Bobby's testing).
 
 For CI / headless testing, setting the environment variable
 `DJDD_LICENSE_BYPASS=1` activates every plugin without a key.
@@ -163,8 +156,13 @@ Per-plugin detail — what matches, what approximates, known deviations:
 - [Xone EQ, DJM EQ, XONE FX, MODEL 1, UREI 1620](docs/fidelity-mixers.md)
 - [DD-8, RV-6, RE-2](docs/fidelity-pedals.md)
 
-Headline deviations: Beat FX Amount is bipolar centre-off (hardware:
-unipolar LEVEL/DEPTH + ON/OFF); no Triplet/Mobius/Slip Roll; pedal
+Headline deviations: Beat FX LEVEL/DEPTH is 0..100% (0% = off, no
+ON/OFF button) except Pitch/Spiral/Helix at -50..+50% (sign sets
+direction); the stored `amount` parameter remains -100..+100 for
+automation/preset compatibility, clamped/mapped per effect in the
+DSP, and clamped into range in the editor on effect switch. Beat FX
+and Sound Color FX output trims are hidden parameters (default
+0.0 dB, still automatable). No Triplet/Mobius/Slip Roll; pedal
 LOOP/tap/Twist/expression features omitted; pitch shifting is dual-tap
 granular (some warble); spring reverbs are allpass approximations; no
 circuit noise/headroom modelling.
