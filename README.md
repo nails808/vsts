@@ -1,0 +1,186 @@
+# DJDD VSTs
+
+Eleven DJ-hardware-inspired effects from [DJDD](https://djdd.online), built
+with [JUCE 8](https://juce.com) (C++17, CMake). Each ships as **VST3**
+(macOS + Windows), **AU** (macOS) and a **Standalone** app. macOS builds
+are universal (Apple Silicon + Intel).
+
+## Products
+
+| Product | Slug | Price (US$) | Formats | Inspired by |
+|---|---|---|---|---|
+| DJM Beat FX | `beat-fx` | 20 | VST3 / AU / Standalone | Pioneer DJM beat-synced FX section |
+| DJM Sound Color FX | `sound-color-fx` | 20 | VST3 / AU / Standalone | Pioneer DJM Sound Color FX |
+| RMX FX | `rmx-fx` | 20 | VST3 / AU / Standalone | Pioneer RMX-1000 performance FX |
+| Xone EQ | `xone-eq` | 15 | VST3 / AU / Standalone | Allen & Heath Xone 4-band EQ |
+| DJM EQ | `djm-eq` | 15 | VST3 / AU / Standalone | Pioneer DJM 3-band EQ |
+| XONE FX | `xone-fx` | 20 | VST3 / AU / Standalone | Allen & Heath Xone filter/FX |
+| MODEL 1 | `model-1` | 15 | VST3 / AU / Standalone | PLAYdifferently MODEL 1 channel strip |
+| UREI 1620 | `urei-1620` | 15 | VST3 / AU / Standalone | UREI 1620 rotary mixer channel |
+| DD-8 | `dd-8` | 20 | VST3 / AU / Standalone | Boss DD-8 digital delay |
+| RV-6 | `rv-6` | 20 | VST3 / AU / Standalone | Boss RV-6 reverb |
+| RE-2 | `re-2` | 20 | VST3 / AU / Standalone | Boss RE-2 Space Echo |
+
+All plugins are stereo/mono-in, same-channel-count-out effects (no MIDI).
+
+Pricing: mixers (Xone EQ, DJM EQ, MODEL 1, UREI 1620) US$15; effects
+(DJM Beat FX, DJM Sound Color FX, RMX FX, XONE FX) US$20; guitar pedals
+(DD-8, RV-6, RE-2) US$20. These are sold as separate Gumroad VST
+products (not the Max for Live listings). Licence verification currently
+compiles in the Max for Live Gumroad product IDs; swap each plugin's
+product ID to its new VST Gumroad product ID once those products are
+created, then rebuild/re-release.
+
+## Demo mode and licensing
+
+Every plugin runs in **demo mode** until activated:
+
+- Audio processes completely normally.
+- Every **20 seconds**, a **0.5 second** burst of soft filtered noise at
+  roughly **−18 dBFS** fades in and out over the signal. The first burst
+  lands 20 seconds after the plugin loads.
+- The activation panel can be dismissed with **Continue demo** — the
+  plugin stays fully usable, bursts included.
+
+Activation accepts two kinds of key, entered in the activation panel:
+
+1. **Gumroad licence key** — verified online against
+   `https://api.gumroad.com/v2/licenses/verify` (the purchase must not be
+   refunded or chargebacked). On success the activation is cached in
+   `<user app data>/DJDD/<Product>-license.txt` (serial + SHA-256 hash of
+   serial + product ID + salt), so the plugin stays licensed offline
+   afterwards.
+2. **Demo serial** — a per-product serial accepted offline, exact match,
+   case-insensitive. No noise bursts while a demo serial is active.
+
+For CI / headless testing, setting the environment variable
+`DJDD_LICENSE_BYPASS=1` activates every plugin without a key.
+
+### Demo serials
+
+Demo serials are compiled into each plugin (private repo — do not publish).
+
+| Product | Demo serial |
+|---|---|
+| DJM Beat FX | `DJDD-DEMO-BEATFX-7K2P` |
+| DJM Sound Color FX | `DJDD-DEMO-COLORFX-9QX4` |
+| RMX FX | `DJDD-DEMO-RMXFX-3M8T` |
+| Xone EQ | `DJDD-DEMO-XONEEQ-5R7W` |
+| DJM EQ | `DJDD-DEMO-DJMEQ-8H3N` |
+| XONE FX | `DJDD-DEMO-XONEFX-2K9P` |
+| MODEL 1 | `DJDD-DEMO-MODEL1-6T4X` |
+| UREI 1620 | `DJDD-DEMO-UREI-4W8M` |
+| DD-8 | `DJDD-DEMO-DD8-9P2K` |
+| RV-6 | `DJDD-DEMO-RV6-7M5T` |
+| RE-2 | `DJDD-DEMO-RE2-3X8R` |
+
+## Gumroad setup (selling these)
+
+For each product on Gumroad:
+
+1. Create the product and attach the installer downloads (the macOS
+   `.pkg`, the Windows setup `.exe`, and/or the per-plugin zips from the
+   GitHub release) as the product's files.
+2. In the product's settings, enable **"Generate a unique license key per
+   sale"**. Buyers then receive a licence key they paste into the
+   plugin's activation panel.
+3. Copy the product's **product ID** (Gumroad dashboard → product →
+   the ID in the licence-key / API settings) into that plugin's
+   processor source as the `gumroadProductId` passed to `DjddProcessor`.
+   Verification will fail until the real ID is in place.
+4. Refunds and chargebacks automatically invalidate the key at the next
+   verification (already-cached activations are not re-checked).
+
+## Building
+
+Requirements: CMake 3.22+, a C++17 compiler. JUCE 8.0.4 is fetched
+automatically via CMake FetchContent (pinned tag).
+
+```sh
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+```
+
+On macOS this produces a universal (arm64 + x86_64) build by default.
+Artefacts land in `build/<Target>_artefacts/Release/{VST3,AU,Standalone}/`.
+
+Packaging (macOS):
+
+```sh
+packaging/make-pkg.sh build dist
+# -> dist/DJDD-VSTs-macOS.pkg and dist/macos/<Product>-macOS.zip
+```
+
+Packaging (Windows): stage the `.vst3` bundles into `dist\windows\VST3`,
+install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then compile
+`installer\djdd.iss`.
+
+### CI / releases
+
+`.github/workflows/release.yml` runs on every push to `main` (and on
+manual dispatch): it builds all eleven plugins on macOS (universal) and
+Windows (x64), builds the `.pkg` and Inno Setup installers plus
+per-plugin zips, and publishes them as a GitHub release tagged
+`v1.0.<run number>`, marked latest.
+
+## Unsigned builds: Gatekeeper and SmartScreen
+
+The installers are **not code-signed or notarised** yet.
+
+- **macOS:** Gatekeeper may refuse the `.pkg`. Right-click it and choose
+  **Open**, or allow it under System Settings → Privacy & Security. Some
+  DAWs may also need the quarantine attribute cleared on the installed
+  plugins: `xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3" "/Library/Audio/Plug-Ins/Components"`.
+- **Windows:** SmartScreen may warn about the setup `.exe`. Choose
+  **More info → Run anyway**.
+
+Signing/notarisation (Apple Developer ID + a Windows code-signing
+certificate) is the fix when these go on sale properly.
+
+## JUCE licence tier — check before selling
+
+JUCE is dual-licensed (GPLv3 or a commercial JUCE licence). The free
+**JUCE Starter** tier has conditions that matter here: an annual revenue
+cap from JUCE-built products, and splash-screen / attribution
+requirements for closed-source apps. **Bobby: confirm which JUCE tier
+applies and whether the splash/attribution requirement and revenue cap
+are acceptable before selling these plugins** — if not, a paid JUCE
+licence (or GPL release) is needed. See <https://juce.com/get-juce/>.
+
+## Hardware fidelity
+
+Each plugin aims for a 1:1 match to its hardware section, visually
+(layout, controls, markings drawn in code) and sonically (filter curves/Q,
+saturation character, effect algorithms, parameter ranges/tapers checked
+against manufacturer manuals/specs). Where manufacturers don't publish
+values (Q, tapers, crossover points, feedback amounts), the model is
+voiced to their descriptions — an approximation, not a measurement, and
+nothing here has been A/B'd against the physical hardware yet.
+
+Per-plugin detail — what matches, what approximates, known deviations:
+
+- [DJM Beat FX, Sound Color FX, RMX FX](docs/fidelity-djm-rmx.md)
+- [Xone EQ, DJM EQ, XONE FX, MODEL 1, UREI 1620](docs/fidelity-mixers.md)
+- [DD-8, RV-6, RE-2](docs/fidelity-pedals.md)
+
+Headline deviations: Beat FX Amount is bipolar centre-off (hardware:
+unipolar LEVEL/DEPTH + ON/OFF); no Triplet/Mobius/Slip Roll; pedal
+LOOP/tap/Twist/expression features omitted; pitch shifting is dual-tap
+granular (some warble); spring reverbs are allpass approximations; no
+circuit noise/headroom modelling.
+
+## Layout
+
+```
+CMakeLists.txt            build definition + djdd_add_plugin() helper
+shared/                   framework shared by all plugins
+  DjddProcessor.h/.cpp    base processor (APVTS, state, licensing gate)
+  License.h/.cpp          Gumroad verification, demo serials, cache
+  DjddLookAndFeel.h/.cpp  dark amber house look and feel
+  DjddComponents.h/.cpp   knob/toggle/combo wrappers + editor shell
+plugins/<slug>/           one directory per plugin (processor + editor)
+docs/                     hardware-fidelity notes per plugin group
+packaging/make-pkg.sh     macOS .pkg + per-plugin zips
+installer/djdd.iss        Windows Inno Setup script
+.github/workflows/        CI build + release
+```
