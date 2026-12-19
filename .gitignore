@@ -1,0 +1,28 @@
+# Build trees and artefacts
+build/
+build-*/
+dist/
+artefacts/
+cmake-build-*/
+_deps/
+
+# Compiled plugin bundles / installers
+*.vst3/
+*.component/
+*.pkg
+*.dmg
+*.exe
+*.zip
+
+# IDE / editor
+.vscode/
+.idea/
+*.user
+*.suo
+.DS_Store
+
+# CMake leftovers
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json

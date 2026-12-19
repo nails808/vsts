@@ -1,0 +1,181 @@
+name: Build and release DJDD VSTs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION: 1.0.${{ github.run_number }}
+
+jobs:
+  build-macos:
+    name: Build macOS (universal)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja
+        run: brew install ninja
+
+      - name: Configure
+        run: >
+          cmake -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build all plugins
+        run: cmake --build build --parallel
+
+      - name: Package .pkg installer and per-plugin zips
+        run: packaging/make-pkg.sh build dist
+
+      - name: Upload macOS artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dist
+          path: dist/**
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -A x64
+
+      - name: Build all plugins
+        run: cmake --build build --config Release --parallel
+
+      - name: Stage VST3 bundles and per-plugin zips
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vst3Stage = 'dist/windows/VST3'
+          $zipDir = 'dist/windows-zips'
+          New-Item -ItemType Directory -Force $vst3Stage, $zipDir | Out-Null
+
+          $bundles = Get-ChildItem -Path build -Recurse -Directory -Filter '*.vst3' |
+            Where-Object { $_.FullName -match '\\Release\\VST3\\' }
+          if (-not $bundles) { throw 'No VST3 bundles found in build artefacts' }
+          Write-Host "Found $($bundles.Count) VST3 bundles"
+
+          foreach ($bundle in $bundles) {
+            Copy-Item -Recurse -Force $bundle.FullName (Join-Path $vst3Stage $bundle.Name)
+
+            $product = [IO.Path]::GetFileNameWithoutExtension($bundle.Name)
+            $zipName = ($product -replace ' ', '-') + '-Windows.zip'
+            $pluginStage = Join-Path $env:RUNNER_TEMP "djdd-zip/$product"
+            New-Item -ItemType Directory -Force $pluginStage | Out-Null
+            Copy-Item -Recurse -Force $bundle.FullName (Join-Path $pluginStage $bundle.Name)
+
+            $standalone = Get-ChildItem -Path build -Recurse -File -Filter "$product.exe" |
+              Where-Object { $_.FullName -match '\\Release\\Standalone\\' } |
+              Select-Object -First 1
+            if ($standalone) {
+              Copy-Item -Force $standalone.FullName (Join-Path $pluginStage $standalone.Name)
+            }
+
+            Compress-Archive -Path "$pluginStage/*" -DestinationPath (Join-Path $zipDir $zipName) -Force
+            Write-Host "Built $zipDir/$zipName"
+          }
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $sourceDir = (Resolve-Path 'dist/windows/VST3').Path
+          $outDir = (New-Item -ItemType Directory -Force 'dist/installer').FullName
+          & $iscc "/DSourceDir=$sourceDir" "/DAppVersion=$env:VERSION" "/O$outDir" installer\djdd.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+      - name: Upload Windows artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: |
+            dist/installer/**
+            dist/windows-zips/**
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artefacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artefacts
+          merge-multiple: true
+
+      - name: List release files
+        run: find artefacts -type f | sort
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+
+          cat > release-notes.md <<'NOTES'
+          ## DJDD VST suite
+
+          Eleven DJ-hardware-inspired effects as VST3 (macOS + Windows),
+          AU (macOS) and Standalone apps.
+
+          ### Install
+          - **macOS:** run `DJDD-VSTs-macOS.pkg` (VST3 to
+            `/Library/Audio/Plug-Ins/VST3`, AU to
+            `/Library/Audio/Plug-Ins/Components`), then rescan plugins
+            in your DAW.
+          - **Windows:** run `DJDD-VSTs-Windows-Setup.exe` (VST3 to
+            `C:\Program Files\Common Files\VST3\DJDD`), then rescan.
+          - Per-plugin zips are attached if you only want one effect.
+
+          ### Demo mode
+          Every plugin runs in demo mode until activated: audio processes
+          normally, with a soft 0.5 second noise burst every 20 seconds.
+          Enter your Gumroad licence key (or a demo serial) in the
+          activation panel to remove the bursts. "Continue demo" closes
+          the panel and keeps demo mode running.
+
+          ### Unsigned builds - Gatekeeper / SmartScreen
+          These installers are **not code-signed or notarised yet**.
+          - macOS Gatekeeper may refuse the .pkg: right-click it and
+            choose **Open**, or allow it under System Settings >
+            Privacy & Security. Some DAWs may also need the plugin
+            quarantine flag cleared.
+          - Windows SmartScreen may warn about the installer: choose
+            **More info > Run anyway**.
+          NOTES
+
+          mapfile -t FILES < <(find artefacts -type f | sort)
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "No release files found" >&2
+            exit 1
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" \
+              --title "DJDD VSTs ${TAG}" \
+              --notes-file release-notes.md \
+              --latest
+          fi

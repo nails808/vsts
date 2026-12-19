@@ -1,0 +1,113 @@
+cmake_minimum_required(VERSION 3.22)
+
+# macOS: build a universal (Apple Silicon + Intel) binary by default.
+# These must be set before project() to take effect; CI also passes
+# -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" explicitly.
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
+    if(NOT CMAKE_OSX_ARCHITECTURES)
+        set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "macOS architectures")
+    endif()
+    if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
+    endif()
+endif()
+
+project(DJDD_VSTs VERSION 1.0.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+#==============================================================================
+# JUCE 8.0.4, pinned.
+include(FetchContent)
+FetchContent_Declare(
+    JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 8.0.4
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(JUCE)
+
+#==============================================================================
+# djdd_add_plugin(<slug> <TargetName> "<Product Name>" <PLUGIN_CODE>)
+#
+# Creates a VST3 + AU + Standalone plugin from plugins/<slug>/*.cpp plus
+# the shared framework in shared/. The plugin directory must provide
+# createPluginFilter() in one of its .cpp files.
+function(djdd_add_plugin slug target_name product_name plugin_code)
+    juce_add_plugin(${target_name}
+        VERSION 1.0.0
+        COMPANY_NAME "DJDD"
+        BUNDLE_ID "online.djdd.${slug}"
+        PLUGIN_MANUFACTURER_CODE Djdd
+        PLUGIN_CODE ${plugin_code}
+        FORMATS VST3 AU Standalone
+        PRODUCT_NAME "${product_name}"
+        IS_SYNTH FALSE
+        NEEDS_MIDI_INPUT FALSE
+        NEEDS_MIDI_OUTPUT FALSE
+        IS_MIDI_EFFECT FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        COPY_PLUGIN_AFTER_BUILD FALSE
+    )
+
+    # Generates JuceHeader.h for plugin code that wants it; the shared
+    # framework includes JUCE modules directly.
+    juce_generate_juce_header(${target_name})
+
+    file(GLOB plugin_sources CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/plugins/${slug}/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/plugins/${slug}/*.h"
+    )
+    file(GLOB shared_sources CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/shared/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/shared/*.h"
+    )
+
+    target_sources(${target_name} PRIVATE ${plugin_sources} ${shared_sources})
+
+    target_include_directories(${target_name} PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/shared"
+        "${CMAKE_CURRENT_SOURCE_DIR}/plugins/${slug}"
+    )
+
+    target_compile_features(${target_name} PRIVATE cxx_std_17)
+
+    target_compile_definitions(${target_name} PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0
+    )
+
+    if(MSVC)
+        target_compile_options(${target_name} PRIVATE /MP /utf-8)
+    endif()
+
+    target_link_libraries(${target_name}
+        PRIVATE
+            juce::juce_audio_utils
+            juce::juce_dsp
+            juce::juce_cryptography # SHA256 for the licence cache (License.cpp)
+        PUBLIC
+            juce::juce_recommended_config_flags
+    )
+endfunction()
+
+#==============================================================================
+# The DJDD suite.
+djdd_add_plugin(beat-fx        DjddBeatFx        "DJM Beat FX"        DjBF)
+djdd_add_plugin(sound-color-fx DjddSoundColorFx  "DJM Sound Color FX" DjSC)
+djdd_add_plugin(rmx-fx         DjddRmxFx         "RMX FX"             DjRM)
+djdd_add_plugin(xone-eq        DjddXoneEq        "Xone EQ"            DjXE)
+djdd_add_plugin(djm-eq         DjddDjmEq         "DJM EQ"             DjDE)
+djdd_add_plugin(xone-fx        DjddXoneFx        "XONE FX"            DjXF)
+djdd_add_plugin(model-1        DjddModel1        "MODEL 1"            DjM1)
+djdd_add_plugin(urei-1620      DjddUrei1620      "UREI 1620"          DjU1)
+djdd_add_plugin(dd-8           DjddDd8           "DD-8"               DjD8)
+djdd_add_plugin(rv-6           DjddRv6           "RV-6"               DjR6)
+djdd_add_plugin(re-2           DjddRe2           "RE-2"               DjR2)
