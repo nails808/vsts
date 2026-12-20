@@ -35,7 +35,7 @@ DjddDjmEqProcessor::DjddDjmEqProcessor()
                          .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true),
                      createParameterLayout(),
-                     "IpvyInOej0MAzhS9DwNmkQ==",
+                     "Lk3YVPM91EPe3eWOmq7dtw==",
                      "DJM EQ",
                      "DJDD-DEMO-DJMEQ-8H3N")
 {

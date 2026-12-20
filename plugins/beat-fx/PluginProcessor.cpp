@@ -54,7 +54,7 @@ DjddBeatFxProcessor::DjddBeatFxProcessor()
                          .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true),
                      createParameterLayout(),
-                     "x-QmZOeGTLzBFllcvRHU8w==", "DJM Beat FX", "DJDD-DEMO-BEATFX-7K2P")
+                     "bRqfCIVFlBwJobYE5AIzlQ==", "DJM Beat FX", "DJDD-DEMO-BEATFX-7K2P")
 {
     pEffect = apvts.getRawParameterValue ("effect");
     pBeat   = apvts.getRawParameterValue ("beat");

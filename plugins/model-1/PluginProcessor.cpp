@@ -8,7 +8,7 @@ DjddModel1Processor::DjddModel1Processor()
                          .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true),
                      createParameterLayout(),
-                     "4xMYMr4N9MQbvGOcYj5Rvg==",
+                     "fJ1AEtmYPTRBeZ60b2OiSQ==",
                      "MODEL 1",
                      "DJDD-DEMO-MODEL1-6T4X")
 {

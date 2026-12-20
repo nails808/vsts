@@ -60,7 +60,7 @@ DjddRmxFxProcessor::DjddRmxFxProcessor()
                          .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true),
                      createParameterLayout(),
-                     "o9BE57AkrMHG8AYX7iKohw==", "RMX FX", "DJDD-DEMO-RMXFX-3M8T")
+                     "36keBkowFwe4Sb3Z6I6XYw==", "RMX FX", "DJDD-DEMO-RMXFX-3M8T")
 {
     pSceneFx = apvts.getRawParameterValue ("sceneFx");
     pScene   = apvts.getRawParameterValue ("scene");

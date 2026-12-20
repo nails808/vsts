@@ -82,7 +82,7 @@ DjddDd8Processor::ParameterLayout DjddDd8Processor::createLayout()
 
 DjddDd8Processor::DjddDd8Processor()
     : DjddProcessor (DjddProcessor::stereoBuses(), createLayout(),
-                     "CmdgyHtviULcPVMuKNEhXA==", "DD-8", "DJDD-DEMO-DD8-9P2K")
+                     "iU35wNjV5pZDtY-3r9f82A==", "DD-8", "DJDD-DEMO-DD8-9P2K")
 {
 }
 

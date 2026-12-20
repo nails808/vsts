@@ -52,7 +52,7 @@ DjddXoneEqProcessor::DjddXoneEqProcessor()
                          .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true),
                      createParameterLayout(),
-                     "x-6RVBdDXEXYiamULAYLVw==",
+                     "VXe_Qe9cV2ZhV46T6yu5xQ==",
                      "Xone EQ",
                      "DJDD-DEMO-XONEEQ-5R7W")
 {

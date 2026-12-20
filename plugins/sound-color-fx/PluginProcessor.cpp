@@ -25,7 +25,7 @@ DjddSoundColorFxProcessor::DjddSoundColorFxProcessor()
                          .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true),
                      createParameterLayout(),
-                     "Qvmza_J6DYpC-wpOxRWxLA==", "DJM Sound Color FX", "DJDD-DEMO-COLORFX-9QX4")
+                     "T86lRo-eFSWKoo63XYYa5Q==", "DJM Sound Color FX", "DJDD-DEMO-COLORFX-9QX4")
 {
     pEffect = apvts.getRawParameterValue ("effect");
     pColor  = apvts.getRawParameterValue ("color");

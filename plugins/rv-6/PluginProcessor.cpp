@@ -72,7 +72,7 @@ DjddRv6Processor::ParameterLayout DjddRv6Processor::createLayout()
 
 DjddRv6Processor::DjddRv6Processor()
     : DjddProcessor (DjddProcessor::stereoBuses(), createLayout(),
-                     "sX117cdyjs44-pkcuAPUTw==", "RV-6", "DJDD-DEMO-RV6-7M5T")
+                     "hjeQROMAmaQ4A9jB3hOK_Q==", "RV-6", "DJDD-DEMO-RV6-7M5T")
 {
 }
 

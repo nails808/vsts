@@ -8,7 +8,7 @@ DjddXoneFxProcessor::DjddXoneFxProcessor()
                          .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true),
                      createParameterLayout(),
-                     "b6LLXsHkinzxLkXpPGusug==",
+                     "fFn9lGbPSXIpZFmKZgQtsw==",
                      "XONE FX",
                      "DJDD-DEMO-XONEFX-2K9P")
 {

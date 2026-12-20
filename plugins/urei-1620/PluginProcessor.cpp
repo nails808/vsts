@@ -51,7 +51,7 @@ DjddUrei1620Processor::DjddUrei1620Processor()
                          .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true),
                      createParameterLayout(),
-                     "zfxce1zobXpZwlKhKRV75g==",
+                     "0NJnjZyESIn5BewqB5VTog==",
                      "UREI 1620",
                      "DJDD-DEMO-UREI-4W8M")
 {
