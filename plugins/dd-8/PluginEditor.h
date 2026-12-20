@@ -94,7 +94,6 @@ private:
     The big flat footswitch pad. A ToggleButton bound to the "on"
     parameter with a ButtonAttachment: click (or Space when focused)
     toggles the effect, the pad paints pressed while held down, the
-    printed DJDD wordmark sits where BOSS sits on the hardware, and the
     printed "On" legend glows while the effect is engaged.
 */
 class Footswitch final : public juce::ToggleButton

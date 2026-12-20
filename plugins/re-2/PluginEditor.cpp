@@ -794,7 +794,7 @@ void DjddRe2Editor::paint (juce::Graphics& g)
     ioLegend (g, pedalRect, pedalRect.getY() + pedalH * 0.538f,
               s, kPalette.lettering, false, "CTL/EXP", "", "");
 
-    // Big model lettering, Boss-style: effect name, model number, DJDD.
+    // Big model lettering, Boss-style: effect name and model number.
     const auto subtitleArea = juce::Rectangle<float> (
         pedalRect.getX() + pedalW * kPadXFrac,
         pedalRect.getY() + pedalH * kSubtitleYFrac,

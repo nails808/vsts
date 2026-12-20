@@ -788,7 +788,8 @@ void DjddDd8Editor::paint (juce::Graphics& g)
     ioLegend (g, pedalRect, pedalRect.getY() + pedalH * 0.501f,
               s, kPalette.lettering, false, "TEMPO/EXP", "", "");
 
-    // Big model lettering, Boss-style: effect name, model number, DJDD.
+    // Big model lettering, Boss-style: effect name and model number.
+    // No DJDD print on the body (Bobby, 20 Dec 2026).
     const auto subtitleArea = juce::Rectangle<float> (
         pedalRect.getX() + pedalW * kPadXFrac,
         pedalRect.getY() + pedalH * kSubtitleYFrac,
@@ -810,12 +811,5 @@ void DjddDd8Editor::paint (juce::Graphics& g)
     drawText (g, "DD-8", modelArea, boldFont (modelSize, 0.03f),
               kPalette.model, juce::Justification::centredRight);
 
-    drawText (g, "DJDD",
-              { pedalRect.getX() + pedalW * kPadXFrac,
-                pedalRect.getY() + pedalH * kModelYFrac,
-                pedalW * 0.3f, pedalH * kModelHFrac },
-              boldFont (19.0f * s, 0.14f),
-              kPalette.lettering.withAlpha (0.92f),
-              juce::Justification::centredLeft);
 
 }

@@ -836,7 +836,7 @@ void DjddRv6Editor::paint (juce::Graphics& g)
     ioLegend (g, pedalRect, pedalRect.getY() + pedalH * 0.501f,
               s, kPalette.lettering, false, "EXP", "", "");
 
-    // Big model lettering, Boss-style: effect name, model number, DJDD.
+    // Big model lettering, Boss-style: effect name and model number.
     const auto subtitleArea = juce::Rectangle<float> (
         pedalRect.getX() + pedalW * kPadXFrac,
         pedalRect.getY() + pedalH * kSubtitleYFrac,
@@ -858,7 +858,6 @@ void DjddRv6Editor::paint (juce::Graphics& g)
     drawText (g, "RV-6", modelArea, boldFont (modelSize, 0.03f),
               kPalette.model, juce::Justification::centredRight);
 
-    // No brand on the body: like the hardware, DJDD sits printed on
-    // the footswitch pad only.
+    // No DJDD print on the body or footswitch (Bobby, 20 Dec 2026).
 
 }
