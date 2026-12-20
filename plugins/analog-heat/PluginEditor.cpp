@@ -164,6 +164,7 @@ void DjddAnalogHeatEditor::resized()
     screenBounds = topRow.reduced (14, 8);
 
     area.removeFromTop (10);
+    area.removeFromBottom (38); // silkscreen name zone
     if (currentPage == 1)
     {
         auto left = area.removeFromLeft (300);
@@ -290,15 +291,24 @@ void DjddAnalogHeatEditor::paint (juce::Graphics& g)
     {
         g.setColour (DjddColours::text);
         g.setFont (juce::Font (juce::FontOptions (15.0f)).boldened());
-        const int flow = (int) apvts.getRawParameterValue ("flowOrder")->load();
-        const char* chains[4] = {
-            "IN > HEAT > BITS/WARBLE/CHORUS > DELAY > REVERB > COMP > BASS FOCUS > OUT",
-            "IN > BITS/WARBLE/CHORUS > DELAY > REVERB > COMP > HEAT > BASS FOCUS > OUT",
-            "IN > COMP > HEAT > BITS/WARBLE/CHORUS > DELAY > REVERB > BASS FOCUS > OUT",
-            "IN > HEAT > COMP > BITS/WARBLE/CHORUS > DELAY > REVERB > BASS FOCUS > OUT",
-        };
-        g.drawText (chains[flow],
-                    panelBounds.reduced (30).removeFromBottom (150).removeFromTop (30),
-                    juce::Justification::centred);
+        const char* blocks[8] = { "HEAT", "BITS", "WARBLE", "CHORUS",
+                                  "DELAY", "REVERB", "COMP", "BASS FOCUS" };
+        auto row = panelBounds.reduced (60).removeFromBottom (150).removeFromTop (54);
+        const int bw = row.getWidth() / 8;
+        g.setFont (juce::Font (juce::FontOptions (11.0f)).boldened());
+        for (int i = 0; i < 8; ++i)
+        {
+            auto box = juce::Rectangle<int> (row.getX() + i * bw, row.getY(), bw - 10, 54);
+            g.setColour (i == 0 ? DjddColours::accent : DjddColours::panelLight);
+            g.fillRoundedRectangle (box.toFloat(), 8.0f);
+            g.setColour (i == 0 ? DjddColours::background : DjddColours::text);
+            g.drawText (blocks[i], box, juce::Justification::centred);
+            if (i < 7)
+            {
+                g.setColour (DjddColours::muted);
+                g.drawText (">", box.getRight() - 2, box.getY(), 14, 54,
+                            juce::Justification::centred);
+            }
+        }
     }
 }
