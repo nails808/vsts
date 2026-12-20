@@ -58,6 +58,11 @@ jobs:
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           ditto build/DjddNoise_artefacts/Release/AU/noise.component \
             ~/Library/Audio/Plug-Ins/Components/noise.component
+          # Force CoreAudio to rescan, or auval cannot find a component
+          # that was copied in during this CI session.
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -a 2>/dev/null | grep -i nois || true
           auval -v aufx Nois Djdd || true
           curl -fsSL -o /tmp/pluginval.zip \
             https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
@@ -65,6 +70,9 @@ jobs:
           /tmp/pluginval/pluginval.app/Contents/MacOS/pluginval \
             --strictness-level 5 --validate \
             build/DjddNoise_artefacts/Release/VST3/noise.vst3 || true
+          /tmp/pluginval/pluginval.app/Contents/MacOS/pluginval \
+            --strictness-level 5 --validate \
+            ~/Library/Audio/Plug-Ins/Components/noise.component || true
 
       - name: Upload macOS artefacts
         uses: actions/upload-artifact@v4
