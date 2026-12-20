@@ -41,6 +41,7 @@ FetchContent_MakeAvailable(JUCE)
 # createPluginFilter() in one of its .cpp files.
 #
 # Options (used by noise, which is not part of the FX suite):
+#   SYNTH                  instrument: IS_SYNTH + NEEDS_MIDI_INPUT TRUE
 #   VERSION <x.y.z>        plugin version (default 1.0.0)
 #   BUNDLE_ID <id>         bundle identifier (default online.djdd.<slug>)
 #   KEYBOARD_FOCUS         EDITOR_WANTS_KEYBOARD_FOCUS TRUE (search field)
@@ -48,7 +49,7 @@ FetchContent_MakeAvailable(JUCE)
 #   DEFS <def>...          extra compile definitions
 function(djdd_add_plugin slug target_name product_name plugin_code)
     cmake_parse_arguments(PARSE_ARGV 4 ARG
-        "KEYBOARD_FOCUS;NO_SHARED" "VERSION;BUNDLE_ID" "DEFS")
+        "KEYBOARD_FOCUS;NO_SHARED;SYNTH" "VERSION;BUNDLE_ID" "DEFS")
     if(NOT ARG_VERSION)
         set(ARG_VERSION 1.0.0)
     endif()
@@ -60,6 +61,13 @@ function(djdd_add_plugin slug target_name product_name plugin_code)
     else()
         set(keyboard_focus FALSE)
     endif()
+    if(ARG_SYNTH)
+        set(is_synth TRUE)
+        set(needs_midi_input TRUE)
+    else()
+        set(is_synth FALSE)
+        set(needs_midi_input FALSE)
+    endif()
 
     juce_add_plugin(${target_name}
         VERSION ${ARG_VERSION}
@@ -69,8 +77,8 @@ function(djdd_add_plugin slug target_name product_name plugin_code)
         PLUGIN_CODE ${plugin_code}
         FORMATS VST3 AU Standalone
         PRODUCT_NAME "${product_name}"
-        IS_SYNTH FALSE
-        NEEDS_MIDI_INPUT FALSE
+        IS_SYNTH ${is_synth}
+        NEEDS_MIDI_INPUT ${needs_midi_input}
         NEEDS_MIDI_OUTPUT FALSE
         IS_MIDI_EFFECT FALSE
         EDITOR_WANTS_KEYBOARD_FOCUS ${keyboard_focus}
@@ -137,6 +145,9 @@ djdd_add_plugin(urei-1620      DjddUrei1620      "UREI 1620"          DjU1)
 djdd_add_plugin(dd-8           DjddDd8           "DD-8"               DjD8)
 djdd_add_plugin(rv-6           DjddRv6           "RV-6"               DjR6)
 djdd_add_plugin(re-2           DjddRe2           "RE-2"               DjR2)
+djdd_add_plugin(djdd-303       Djdd303           "DJDD-303"           Dj33 SYNTH KEYBOARD_FOCUS)
+djdd_add_plugin(djdd-808       Djdd808           "DJDD-808"           Dj88 SYNTH KEYBOARD_FOCUS)
+djdd_add_plugin(djdd-909       Djdd909           "DJDD-909"           Dj99 SYNTH KEYBOARD_FOCUS)
 
 #==============================================================================
 # noise — sample-browser plugin for the noise desktop app. NOT part of the
@@ -174,7 +185,7 @@ if(DJDD_SNAPSHOT_TOOLS)
     endfunction()
     foreach(t DjddBeatFx DjddSoundColorFx DjddRmxFx DjddXoneEq DjddDjmEq
               DjddXoneFx DjddModel1 DjddUrei1620 DjddDd8 DjddRv6 DjddRe2
-              DjddNoise)
+              Djdd303 Djdd808 Djdd909 DjddNoise)
         djdd_add_snapshot(${t})
     endforeach()
 endif()
