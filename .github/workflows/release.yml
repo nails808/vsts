@@ -37,11 +37,49 @@ jobs:
       - name: Package .pkg installer and per-plugin zips
         run: packaging/make-pkg.sh build dist
 
+      # noise ships with the US$29 noise bundle, not the FX suite:
+      # make-pkg.sh keeps it out of the .pkg and suite zips, and it is
+      # uploaded as its own artefact (excluded from the suite release).
+      - name: Verify noise mac zip
+        run: |
+          set -euo pipefail
+          unzip -l dist/noise-vst-mac.zip
+          unzip -l dist/noise-vst-mac.zip | grep -q 'noise.vst3/Contents/Info.plist'
+          unzip -l dist/noise-vst-mac.zip | grep -q 'noise.component/Contents/Info.plist'
+          unzip -l dist/noise-vst-mac.zip | grep -q 'README.txt'
+          if unzip -l dist/macos/*.zip | grep -qi 'noise'; then
+            echo 'noise leaked into a suite zip' >&2; exit 1
+          fi
+
+      - name: Validate noise AU (auval) and VST3 (pluginval)
+        continue-on-error: true
+        run: |
+          set -x
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          ditto build/DjddNoise_artefacts/Release/AU/noise.component \
+            ~/Library/Audio/Plug-Ins/Components/noise.component
+          auval -v aufx Nois Djdd || true
+          curl -fsSL -o /tmp/pluginval.zip \
+            https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -o /tmp/pluginval.zip -d /tmp/pluginval
+          /tmp/pluginval/pluginval.app/Contents/MacOS/pluginval \
+            --strictness-level 5 --validate \
+            build/DjddNoise_artefacts/Release/VST3/noise.vst3 || true
+
       - name: Upload macOS artefacts
         uses: actions/upload-artifact@v4
         with:
           name: macos-dist
-          path: dist/**
+          path: |
+            dist/**
+            !dist/noise-vst-mac.zip
+          if-no-files-found: error
+
+      - name: Upload noise mac zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: noise-vst-mac
+          path: dist/noise-vst-mac.zip
           if-no-files-found: error
 
   build-windows:
@@ -70,6 +108,17 @@ jobs:
           Write-Host "Found $($bundles.Count) VST3 bundles"
 
           foreach ($bundle in $bundles) {
+            # noise is not part of the US$20 FX suite installer/zips;
+            # it ships as noise-vst-windows.zip with the noise bundle.
+            if ($bundle.Name -eq 'noise.vst3') {
+              $noiseStage = Join-Path $env:RUNNER_TEMP 'noise-zip'
+              New-Item -ItemType Directory -Force $noiseStage | Out-Null
+              Copy-Item -Recurse -Force $bundle.FullName (Join-Path $noiseStage $bundle.Name)
+              Copy-Item -Force 'packaging/noise/README-windows.txt' (Join-Path $noiseStage 'README.txt')
+              Compress-Archive -Path "$noiseStage/*" -DestinationPath 'dist/noise-vst-windows.zip' -Force
+              Write-Host 'Built dist/noise-vst-windows.zip'
+              continue
+            }
             Copy-Item -Recurse -Force $bundle.FullName (Join-Path $vst3Stage $bundle.Name)
 
             $product = [IO.Path]::GetFileNameWithoutExtension($bundle.Name)
@@ -88,6 +137,30 @@ jobs:
             Compress-Archive -Path "$pluginStage/*" -DestinationPath (Join-Path $zipDir $zipName) -Force
             Write-Host "Built $zipDir/$zipName"
           }
+
+      - name: Verify noise windows zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path 'dist/noise-vst-windows.zip')) { throw 'noise-vst-windows.zip missing' }
+          if (Test-Path 'dist/windows/VST3/noise.vst3') { throw 'noise leaked into suite installer staging' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path 'dist/noise-vst-windows.zip').Path)
+          $zip.Entries | ForEach-Object { Write-Host $_.FullName }
+          $names = $zip.Entries.FullName -join "`n"
+          if ($names -notmatch 'noise\.vst3') { throw 'noise.vst3 not in zip' }
+          if ($names -notmatch 'README\.txt') { throw 'README.txt not in zip' }
+          $zip.Dispose()
+
+      - name: Validate noise VST3 (pluginval)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri 'https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip' -OutFile "$env:RUNNER_TEMP/pluginval.zip"
+          Expand-Archive -Force "$env:RUNNER_TEMP/pluginval.zip" "$env:RUNNER_TEMP/pluginval"
+          $vst3 = Get-ChildItem -Path build -Recurse -Directory -Filter 'noise.vst3' |
+            Where-Object { $_.FullName -match '\\Release\\VST3\\' } | Select-Object -First 1
+          & "$env:RUNNER_TEMP/pluginval/pluginval.exe" --strictness-level 5 --validate $vst3.FullName
 
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
@@ -111,6 +184,13 @@ jobs:
             dist/windows-zips/**
           if-no-files-found: error
 
+      - name: Upload noise windows zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: noise-vst-windows
+          path: dist/noise-vst-windows.zip
+          if-no-files-found: error
+
   release:
     name: Publish GitHub release
     needs: [build-macos, build-windows]
@@ -119,6 +199,9 @@ jobs:
       - name: Download build artefacts
         uses: actions/download-artifact@v4
         with:
+          # Suite artefacts only: noise-vst-* artefacts belong to the
+          # US$29 noise bundle and stay out of the FX suite release.
+          pattern: '*-dist'
           path: artefacts
           merge-multiple: true
 

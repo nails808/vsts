@@ -23,6 +23,15 @@ are universal (Apple Silicon + Intel).
 
 All plugins are stereo/mono-in, same-channel-count-out effects (no MIDI).
 
+**noise** (`plugins/noise/`, product name "noise") also builds from this
+repo but is **not** part of the US$20 FX suite: it is the sample-browser
+plugin for the noise desktop app, shipped as `noise-vst-mac.zip` /
+`noise-vst-windows.zip` CI artefacts with the US$29 noise bundle, and
+excluded from the suite .pkg / Inno installers and suite release assets.
+It reads the desktop library read-only, shares the desktop serial/trial
+via the noise licence worker (not the shared Gumroad `License` class),
+and is versioned with the noise desktop app.
+
 Pricing: all VSTs US$20 (mixers, effects and guitar pedals alike). These are sold as separate Gumroad VST
 products (not the Max for Live listings). Licence verification currently
 compiles in the Max for Live Gumroad product IDs; swap each plugin's

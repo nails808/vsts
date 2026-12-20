@@ -1,6 +1,8 @@
 ; DJDD VST suite - Windows installer (Inno Setup 6)
 ;
 ; Installs every .vst3 bundle found under {#SourceDir} into
+; (CI staging excludes noise.vst3: noise ships with the noise bundle,
+; not this US$20 FX suite installer.)
 ; {commoncf64}\VST3\DJDD  (i.e. C:\Program Files\Common Files\VST3\DJDD).
 ;
 ; CI compiles this with:

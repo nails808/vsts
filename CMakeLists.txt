@@ -34,16 +34,37 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(JUCE)
 
 #==============================================================================
-# djdd_add_plugin(<slug> <TargetName> "<Product Name>" <PLUGIN_CODE>)
+# djdd_add_plugin(<slug> <TargetName> "<Product Name>" <PLUGIN_CODE> [options])
 #
 # Creates a VST3 + AU + Standalone plugin from plugins/<slug>/*.cpp plus
 # the shared framework in shared/. The plugin directory must provide
 # createPluginFilter() in one of its .cpp files.
+#
+# Options (used by noise, which is not part of the FX suite):
+#   VERSION <x.y.z>        plugin version (default 1.0.0)
+#   BUNDLE_ID <id>         bundle identifier (default online.djdd.<slug>)
+#   KEYBOARD_FOCUS         EDITOR_WANTS_KEYBOARD_FOCUS TRUE (search field)
+#   NO_SHARED              do not compile shared/ into this plugin
+#   DEFS <def>...          extra compile definitions
 function(djdd_add_plugin slug target_name product_name plugin_code)
+    cmake_parse_arguments(PARSE_ARGV 4 ARG
+        "KEYBOARD_FOCUS;NO_SHARED" "VERSION;BUNDLE_ID" "DEFS")
+    if(NOT ARG_VERSION)
+        set(ARG_VERSION 1.0.0)
+    endif()
+    if(NOT ARG_BUNDLE_ID)
+        set(ARG_BUNDLE_ID "online.djdd.${slug}")
+    endif()
+    if(ARG_KEYBOARD_FOCUS)
+        set(keyboard_focus TRUE)
+    else()
+        set(keyboard_focus FALSE)
+    endif()
+
     juce_add_plugin(${target_name}
-        VERSION 1.0.0
+        VERSION ${ARG_VERSION}
         COMPANY_NAME "DJDD"
-        BUNDLE_ID "online.djdd.${slug}"
+        BUNDLE_ID "${ARG_BUNDLE_ID}"
         PLUGIN_MANUFACTURER_CODE Djdd
         PLUGIN_CODE ${plugin_code}
         FORMATS VST3 AU Standalone
@@ -52,7 +73,7 @@ function(djdd_add_plugin slug target_name product_name plugin_code)
         NEEDS_MIDI_INPUT FALSE
         NEEDS_MIDI_OUTPUT FALSE
         IS_MIDI_EFFECT FALSE
-        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS ${keyboard_focus}
         COPY_PLUGIN_AFTER_BUILD FALSE
     )
 
@@ -69,7 +90,11 @@ function(djdd_add_plugin slug target_name product_name plugin_code)
         "${CMAKE_CURRENT_SOURCE_DIR}/shared/*.h"
     )
 
-    target_sources(${target_name} PRIVATE ${plugin_sources} ${shared_sources})
+    if(ARG_NO_SHARED)
+        target_sources(${target_name} PRIVATE ${plugin_sources})
+    else()
+        target_sources(${target_name} PRIVATE ${plugin_sources} ${shared_sources})
+    endif()
 
     target_include_directories(${target_name} PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/shared"
@@ -82,6 +107,7 @@ function(djdd_add_plugin slug target_name product_name plugin_code)
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
+        ${ARG_DEFS}
     )
 
     if(MSVC)
@@ -113,6 +139,21 @@ djdd_add_plugin(rv-6           DjddRv6           "RV-6"               DjR6)
 djdd_add_plugin(re-2           DjddRe2           "RE-2"               DjR2)
 
 #==============================================================================
+# noise — sample-browser plugin for the noise desktop app. NOT part of the
+# US$20 FX suite: excluded from the suite .pkg / Inno installers and the
+# suite release assets (see packaging/make-pkg.sh and the release workflow);
+# shipped as noise-vst-mac.zip / noise-vst-windows.zip with the US$29 noise
+# bundle. Versioned with the noise desktop app (pubspec 1.0.0), not the
+# suite 1.0.<run> number. Own licence module against the noise licence
+# worker — shared/License.cpp (direct Gumroad) must not be used here.
+djdd_add_plugin(noise DjddNoise "noise" Nois
+    VERSION 1.0.0
+    BUNDLE_ID "com.nails808.noise.plugin"
+    KEYBOARD_FOCUS
+    NO_SHARED
+    DEFS JUCE_USE_MP3AUDIOFORMAT=1)
+
+#==============================================================================
 # Optional headless editor snapshot tools (GUI mockups):
 #   cmake -DDJDD_SNAPSHOT_TOOLS=ON ... && cmake --build . --target DjddSnapshotBeatFx
 #   ./DjddSnapshotBeatFx_artefacts/Release/DjddSnapshotBeatFx out.png 2
@@ -132,7 +173,8 @@ if(DJDD_SNAPSHOT_TOOLS)
             juce::juce_recommended_config_flags)
     endfunction()
     foreach(t DjddBeatFx DjddSoundColorFx DjddRmxFx DjddXoneEq DjddDjmEq
-              DjddXoneFx DjddModel1 DjddUrei1620 DjddDd8 DjddRv6 DjddRe2)
+              DjddXoneFx DjddModel1 DjddUrei1620 DjddDd8 DjddRv6 DjddRe2
+              DjddNoise)
         djdd_add_snapshot(${t})
     endforeach()
 endif()
