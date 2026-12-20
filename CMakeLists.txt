@@ -148,6 +148,7 @@ djdd_add_plugin(re-2           DjddRe2           "RE-2"               DjR2)
 djdd_add_plugin(djdd-303       Djdd303           "DJDD-303"           Dj33 SYNTH KEYBOARD_FOCUS)
 djdd_add_plugin(djdd-808       Djdd808           "DJDD-808"           Dj88 SYNTH KEYBOARD_FOCUS)
 djdd_add_plugin(djdd-909       Djdd909           "DJDD-909"           Dj99 SYNTH KEYBOARD_FOCUS)
+djdd_add_plugin(djdd-seq       DjddSeq           "DJDD-SEQ"           DjSQ SYNTH KEYBOARD_FOCUS DEFS JUCE_USE_MP3AUDIOFORMAT=1)
 
 #==============================================================================
 # noise — sample-browser plugin for the noise desktop app. NOT part of the
@@ -185,7 +186,7 @@ if(DJDD_SNAPSHOT_TOOLS)
     endfunction()
     foreach(t DjddBeatFx DjddSoundColorFx DjddRmxFx DjddXoneEq DjddDjmEq
               DjddXoneFx DjddModel1 DjddUrei1620 DjddDd8 DjddRv6 DjddRe2
-              Djdd303 Djdd808 Djdd909 DjddNoise)
+              Djdd303 Djdd808 Djdd909 DjddSeq DjddNoise)
         djdd_add_snapshot(${t})
     endforeach()
 endif()

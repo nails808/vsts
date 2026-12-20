@@ -1,6 +1,6 @@
 # DJDD VSTs
 
-Fourteen DJ-hardware-inspired effects and instruments from [DJDD](https://djdd.online), built
+Fifteen DJ-hardware-inspired effects and instruments from [DJDD](https://djdd.online), built
 with [JUCE 8](https://juce.com) (C++17, CMake). Each ships as **VST3**
 (macOS + Windows), **AU** (macOS) and a **Standalone** app. macOS builds
 are universal (Apple Silicon + Intel).
@@ -23,11 +23,12 @@ are universal (Apple Silicon + Intel).
 | DJDD-303 | `djdd-303` | 20 | VST3 / AU / Standalone | Roland TB-303 Bass Line (synth + sequencer) |
 | DJDD-808 | `djdd-808` | 20 | VST3 / AU / Standalone | Roland TR-808 Rhythm Composer (drum synth + sequencer) |
 | DJDD-909 | `djdd-909` | 20 | VST3 / AU / Standalone | Roland TR-909 Rhythm Composer (drum synth + sequencer) |
+| DJDD-SEQ | `djdd-seq` | 20 | VST3 / AU / Standalone | 16-step sample sequencer (10 user-loaded tracks, 66 factory patterns) |
 
 All plugins are stereo/mono-in, same-channel-count-out effects (no MIDI),
-except DJDD-303, DJDD-808 and DJDD-909, instruments (no audio input, stereo out,
+except DJDD-303, DJDD-808, DJDD-909 and DJDD-SEQ, instruments (no audio input, stereo out,
 MIDI in). Their Gumroad product IDs are still placeholders
-(`DJDD303-PENDING`, `DJDD808-PENDING`, `DJDD909-PENDING`) until the listings exist.
+(`DJDD303-PENDING`, `DJDD808-PENDING`, `DJDD909-PENDING`, `DJDDSEQ-PENDING`) until the listings exist.
 
 **noise** (`plugins/noise/`, product name "noise") also builds from this
 repo but is **not** part of the US$20 FX suite: it is the sample-browser
@@ -84,6 +85,7 @@ Demo serials are compiled into each plugin (private repo — do not publish).
 | DJDD-303 | `DJDD-DEMO-303-7A3C` |
 | DJDD-808 | `DJDD-DEMO-808-8B0B` |
 | DJDD-909 | `DJDD-DEMO-909-9C0C` |
+| DJDD-SEQ | `DJDD-DEMO-SEQ-7S3Q` |
 
 ## Gumroad setup (selling these)
 
