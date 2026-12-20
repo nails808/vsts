@@ -1,6 +1,6 @@
 # DJDD VSTs
 
-Twelve DJ-hardware-inspired effects from [DJDD](https://djdd.online), built
+Fourteen DJ-hardware-inspired effects and instruments from [DJDD](https://djdd.online), built
 with [JUCE 8](https://juce.com) (C++17, CMake). Each ships as **VST3**
 (macOS + Windows), **AU** (macOS) and a **Standalone** app. macOS builds
 are universal (Apple Silicon + Intel).
@@ -20,8 +20,14 @@ are universal (Apple Silicon + Intel).
 | DD-8 | `dd-8` | 20 | VST3 / AU / Standalone | Boss DD-8 digital delay |
 | RV-6 | `rv-6` | 20 | VST3 / AU / Standalone | Boss RV-6 reverb |
 | RE-2 | `re-2` | 20 | VST3 / AU / Standalone | Boss RE-2 Space Echo |
+| DJDD-303 | `djdd-303` | 20 | VST3 / AU / Standalone | Roland TB-303 Bass Line (synth + sequencer) |
+| DJDD-808 | `djdd-808` | 20 | VST3 / AU / Standalone | Roland TR-808 Rhythm Composer (drum synth + sequencer) |
+| DJDD-909 | `djdd-909` | 20 | VST3 / AU / Standalone | Roland TR-909 Rhythm Composer (drum synth + sequencer) |
 
-All plugins are stereo/mono-in, same-channel-count-out effects (no MIDI).
+All plugins are stereo/mono-in, same-channel-count-out effects (no MIDI),
+except DJDD-303, DJDD-808 and DJDD-909, instruments (no audio input, stereo out,
+MIDI in). Their Gumroad product IDs are still placeholders
+(`DJDD303-PENDING`, `DJDD808-PENDING`, `DJDD909-PENDING`) until the listings exist.
 
 **noise** (`plugins/noise/`, product name "noise") also builds from this
 repo but is **not** part of the US$20 FX suite: it is the sample-browser
@@ -75,6 +81,9 @@ Demo serials are compiled into each plugin (private repo — do not publish).
 | DD-8 | `DJDD-DEMO-DD8-9P2K` |
 | RV-6 | `DJDD-DEMO-RV6-7M5T` |
 | RE-2 | `DJDD-DEMO-RE2-3X8R` |
+| DJDD-303 | `DJDD-DEMO-303-7A3C` |
+| DJDD-808 | `DJDD-DEMO-808-8B0B` |
+| DJDD-909 | `DJDD-DEMO-909-9C0C` |
 
 ## Gumroad setup (selling these)
 
@@ -120,7 +129,7 @@ install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then compile
 ### CI / releases
 
 `.github/workflows/release.yml` runs on every push to `main` (and on
-manual dispatch): it builds all eleven plugins on macOS (universal) and
+manual dispatch): it builds all fourteen suite plugins (plus noise) on macOS (universal) and
 Windows (x64), builds the `.pkg` and Inno Setup installers plus
 per-plugin zips, and publishes them as a GitHub release tagged
 `v1.0.<run number>`, marked latest.
@@ -164,6 +173,9 @@ Per-plugin detail — what matches, what approximates, known deviations:
 - [DJM Beat FX, Sound Color FX, RMX FX](docs/fidelity-djm-rmx.md)
 - [Xone EQ, DJM EQ, XONE FX, MODEL 1, UREI 1620](docs/fidelity-mixers.md)
 - [DD-8, RV-6, RE-2](docs/fidelity-pedals.md)
+- [DJDD-303](docs/fidelity-djdd-303.md)
+- [DJDD-808](docs/fidelity-djdd-808.md)
+- [DJDD-909](docs/fidelity-djdd-909.md)
 
 Headline deviations: Beat FX LEVEL/DEPTH is 0..100% (0% = off, no
 ON/OFF button) except Pitch/Spiral/Helix at -50..+50% (sign sets
