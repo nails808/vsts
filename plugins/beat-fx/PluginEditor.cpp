@@ -447,7 +447,13 @@ juce::Rectangle<int> EffectSelector::labelBoundsFor (int index) const
     const float radius = juce::jmin ((float) getWidth(), (float) getHeight()) * 0.5f - 17.0f;
     const auto pos = polar (centre, radius, angle);
     const int labelW = juce::jlimit (52, 78, getWidth() / 3);
-    return juce::Rectangle<int> (labelW, 16).withCentre (pos.toInt());
+    // Keep the printed name inside the component: the leftmost labels
+    // (PING PONG) sit close enough to the edge to clip otherwise.
+    const int x = juce::jlimit (0, juce::jmax (0, getWidth() - labelW),
+                                pos.toInt().x - labelW / 2);
+    const int y = juce::jlimit (0, juce::jmax (0, getHeight() - 16),
+                                pos.toInt().y - 8);
+    return { x, y, labelW, 16 };
 }
 
 void EffectSelector::selectIndex (int index)
@@ -596,12 +602,14 @@ DjddBeatFxEditor::DjddBeatFxEditor (DjddBeatFxProcessor& processor)
         beatProcessor.apvts.addParameterListener (id, this);
     refreshFromParameters();
 
-    // Tall panel, like the Beat FX strip on the right of the mixer.
+    // Compact panel, like the Beat FX strip on the right of the
+    // mixer: height fits the content, no dead space below the
+    // FX FREQUENCY row.
     setResizable (true, true);
-    setResizeLimits (400, 590, 620, 920);
+    setResizeLimits (400, 479, 620, 743);
     if (auto* constrainer = getConstrainer())
-        constrainer->setFixedAspectRatio (460.0 / 680.0);
-    setSize (460, 680);
+        constrainer->setFixedAspectRatio (460.0 / 551.0);
+    setSize (460, 551);
 
     pollTimer.onTick = [this] { onTimerTick(); };
     pollTimer.startTimerHz (4); // BPM display, automation poll
@@ -716,8 +724,10 @@ void DjddBeatFxEditor::resized()
     lcdBounds = inner.removeFromTop (66);
     inner.removeFromTop (8);
 
-    // Selector (left) and LEVEL/DEPTH (right).
-    auto midRow = inner.removeFromTop (juce::roundToInt (inner.getHeight() * 0.42f));
+    // Selector (left) and LEVEL/DEPTH (right). Height follows the
+    // width (fixed aspect ratio) so the rows below always land at
+    // the bottom of the panel with normal padding.
+    auto midRow = inner.removeFromTop (juce::roundToInt (inner.getWidth() * 0.53f));
     effectSelector.setBounds (midRow.removeFromLeft (midRow.getWidth() * 54 / 100));
     amountKnob.setBounds (midRow);
     inner.removeFromTop (4);
