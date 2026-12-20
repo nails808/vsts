@@ -1,6 +1,6 @@
 # DJDD VSTs
 
-Eleven DJ-hardware-inspired effects from [DJDD](https://djdd.online), built
+Twelve DJ-hardware-inspired effects from [DJDD](https://djdd.online), built
 with [JUCE 8](https://juce.com) (C++17, CMake). Each ships as **VST3**
 (macOS + Windows), **AU** (macOS) and a **Standalone** app. macOS builds
 are universal (Apple Silicon + Intel).
@@ -20,6 +20,7 @@ are universal (Apple Silicon + Intel).
 | DD-8 | `dd-8` | 20 | VST3 / AU / Standalone | Boss DD-8 digital delay |
 | RV-6 | `rv-6` | 20 | VST3 / AU / Standalone | Boss RV-6 reverb |
 | RE-2 | `re-2` | 20 | VST3 / AU / Standalone | Boss RE-2 Space Echo |
+| ANALOG HEAT +FX | `analog-heat` | 20 | VST3 / AU / Standalone | Elektron Analog Heat +FX |
 
 All plugins are stereo/mono-in, same-channel-count-out effects (no MIDI).
 
@@ -75,6 +76,7 @@ Demo serials are compiled into each plugin (private repo — do not publish).
 | DD-8 | `DJDD-DEMO-DD8-9P2K` |
 | RV-6 | `DJDD-DEMO-RV6-7M5T` |
 | RE-2 | `DJDD-DEMO-RE2-3X8R` |
+| ANALOG HEAT +FX | `DJDD-DEMO-HEATFX-4H7K` |
 
 ## Gumroad setup (selling these)
 

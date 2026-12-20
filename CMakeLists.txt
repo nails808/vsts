@@ -137,6 +137,7 @@ djdd_add_plugin(urei-1620      DjddUrei1620      "UREI 1620"          DjU1)
 djdd_add_plugin(dd-8           DjddDd8           "DD-8"               DjD8)
 djdd_add_plugin(rv-6           DjddRv6           "RV-6"               DjR6)
 djdd_add_plugin(re-2           DjddRe2           "RE-2"               DjR2)
+djdd_add_plugin(analog-heat    DjddAnalogHeat    "ANALOG HEAT +FX"    DjAH)
 
 #==============================================================================
 # noise — sample-browser plugin for the noise desktop app. NOT part of the
@@ -173,7 +174,7 @@ if(DJDD_SNAPSHOT_TOOLS)
             juce::juce_recommended_config_flags)
     endfunction()
     foreach(t DjddBeatFx DjddSoundColorFx DjddRmxFx DjddXoneEq DjddDjmEq
-              DjddXoneFx DjddModel1 DjddUrei1620 DjddDd8 DjddRv6 DjddRe2
+              DjddXoneFx DjddModel1 DjddUrei1620 DjddDd8 DjddRv6 DjddRe2 DjddAnalogHeat
               DjddNoise)
         djdd_add_snapshot(${t})
     endforeach()
