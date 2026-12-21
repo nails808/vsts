@@ -341,7 +341,7 @@ jobs:
 
           Online manual
           -------------
-          Full manual for $product: https://vst.djdd.online/$slug
+          Full manual for ${product}: https://vst.djdd.online/$slug
 
           If Windows blocks the installer (SmartScreen)
           ---------------------------------------------
