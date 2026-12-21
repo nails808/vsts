@@ -168,8 +168,18 @@ void DjddRmxFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::M
                                                beatSeconds * (double) beatValues[beatIdx]);
     echoSamplesSmooth.setTargetValue ((float) (periodSeconds * sr));
 
+    // Phase-lock Trans/modulation to the DAW grid via host PPQ
+    // (was free-running from transport start, drifting off-grid
+    // after seeks/loops).
     const bool playing = hostIsPlaying();
-    if (playing && ! wasPlaying) lfoPhase = 0.0f;
+    const double ppq = hostPpq();
+    if (playing && ppq >= 0.0)
+    {
+        lfoPhase = (float) (ppq - std::floor (ppq));
+        modPhase = lfoPhase;
+    }
+    else if (playing && ! wasPlaying)
+        lfoPhase = modPhase = 0.0f;
     wasPlaying = playing;
 
     sceneSmooth.setTargetValue (pScene->load() * 0.01f);

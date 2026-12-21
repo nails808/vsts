@@ -526,7 +526,7 @@ void DjddRmxFxEditor::handleAsyncUpdate()
 
 void DjddRmxFxEditor::onTimerTick()
 {
-    cachedBpm = (float) rmxProcessor.hostBpm();
+    cachedBpm = (float) rmxProcessor.displayBpm(); // audio-thread cache; UI play head is invalid in some hosts
     refreshFromParameters();
 }
 

@@ -190,3 +190,17 @@ if(DJDD_SNAPSHOT_TOOLS)
         djdd_add_snapshot(${t})
     endforeach()
 endif()
+
+# Optional headless regression tests (tempo sync / wet-dry):
+#   cmake -DDJDD_TEST_TOOLS=ON ... && cmake --build . --target DjddTestBeatFx
+#   DJDD_LICENSE_BYPASS=1 ./DjddTestBeatFx_artefacts/Release/DjddTestBeatFx
+option(DJDD_TEST_TOOLS "Build headless regression tests" OFF)
+if(DJDD_TEST_TOOLS)
+    juce_add_console_app(DjddTestBeatFx PRODUCT_NAME "DjddTestBeatFx")
+    target_sources(DjddTestBeatFx PRIVATE tools/test_beatfx.cpp)
+    target_compile_definitions(DjddTestBeatFx PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(DjddTestBeatFx PRIVATE
+        DjddBeatFx juce::juce_audio_utils juce::juce_gui_basics
+        juce::juce_recommended_config_flags)
+endif()

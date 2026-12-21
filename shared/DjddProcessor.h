@@ -5,6 +5,7 @@
 #include "License.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 
 //==============================================================================
@@ -68,11 +69,26 @@ public:
 
     double currentSampleRate = 44100.0;
 
-    /** Host tempo in BPM, or 120 if the host does not report one. */
+    /** Host tempo in BPM, or 120 if the host does not report one.
+        Audio thread: reads the play head directly. */
     double hostBpm();
 
     /** True if the host transport is currently playing. */
     bool hostIsPlaying();
+
+    /** Host PPQ position in quarter notes, or -1 if unavailable. */
+    double hostPpq();
+
+    /** Last BPM seen on the audio thread (120 until then).
+        Safe to call from the editor/message thread, where some hosts
+        do not provide a valid play head -- polling getPlayHead() from
+        the UI returned the 120 fallback in those hosts, so the LCD
+        showed 120 regardless of DAW tempo. */
+    double displayBpm() const { return cachedHostBpm.load(); }
+
+    std::atomic<double> cachedHostBpm { 120.0 };
+    std::atomic<double> cachedHostPpq { -1.0 };
+    std::atomic<bool> cachedHostPlaying { false };
 
 protected:
     virtual void prepareAudio (double sampleRate, int samplesPerBlock)

@@ -157,9 +157,20 @@ void DjddBeatFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::
                                                beatSeconds * (double) beatValues[beatIdx]);
     delaySamplesSmooth.setTargetValue ((float) (periodSeconds * sr));
 
-    // Re-sync tempo LFOs when the host transport starts.
+    // Phase-lock tempo LFO/gate to the DAW grid: phase is derived
+    // from host PPQ position, not free-running from transport start,
+    // so Trans/Flanger/Phaser/Filter cycles land on the beat even
+    // after loop jumps, seeks or starting mid-bar. Previously the
+    // phase only reset on play and drifted relative to the grid.
     const bool playing = hostIsPlaying();
-    if (playing && ! wasPlaying) lfoPhase = 0.0f;
+    const double ppq = hostPpq();
+    if (playing && ppq >= 0.0)
+    {
+        const double cycles = ppq * beatSeconds / periodSeconds;
+        lfoPhase = (float) (cycles - std::floor (cycles));
+    }
+    else if (playing && ! wasPlaying)
+        lfoPhase = 0.0f;
     wasPlaying = playing;
 
     amountSmooth.setTargetValue (mappedAmount (effect));
@@ -227,8 +238,13 @@ void DjddBeatFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::
         }
 
         float wet[2] = { 0.0f, 0.0f };
-        bool additive = true;   // additive: out = dry + wet; insert: crossfade sel -> wet
-        float insertMix = depth;
+        // 100% WET insert (Bobby, 21 Dec 2026): once engaged the
+        // output is the processed signal only -- no dry bleed, and
+        // unselected bands are muted rather than passing dry.
+        // Level/Depth sets effect level/intensity internally.
+        // A short engage ramp (depth 0..5%) avoids a click when
+        // turning the knob off centre; beyond it, fully wet.
+        const float engage = smoothstep (0.0f, 0.05f, depth);
 
         switch (effect)
         {
@@ -297,8 +313,6 @@ void DjddBeatFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::
             }
             case fxPitch:
             {
-                additive = false;
-                insertMix = smoothstep (0.0f, 0.08f, depth); // full wet once engaged
                 const float ratio = std::pow (2.0f, sign * depth * 12.0f / 12.0f); // +/-12 st
                 for (int ch = 0; ch < 2; ++ch)
                     wet[ch] = pitch[(size_t) ch].process (sel[ch], ratio);
@@ -314,8 +328,6 @@ void DjddBeatFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::
                 // Amount does not pitch-shift. Approximated here:
                 // capture keeps overlaying while engaged, freezes at
                 // full depth, balance follows depth.
-                additive = false;
-                insertMix = depth;
                 for (int ch = 0; ch < 2; ++ch)
                 {
                     auto& loop = rollLoop[(size_t) ch];
@@ -331,8 +343,6 @@ void DjddBeatFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::
                 // Hardware Roll: segment recorded at ON press repeats
                 // unchanged; LEVEL/DEPTH = dry/roll balance. Changing
                 // Beat re-slices the same captured start.
-                additive = false;
-                insertMix = depth;
                 for (int ch = 0; ch < 2; ++ch)
                 {
                     auto& loop = rollLoop[(size_t) ch];
@@ -347,8 +357,6 @@ void DjddBeatFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::
             {
                 // LEVEL/DEPTH = effect level: comb mix follows depth
                 // across the whole travel (50/50 at max = deepest comb).
-                additive = false;
-                insertMix = 0.5f * depth;
                 for (int ch = 0; ch < 2; ++ch)
                 {
                     const float phase = lfoPhase + (ch == 1 ? 0.25f : 0.0f); // stereo offset
@@ -357,14 +365,12 @@ void DjddBeatFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::
                     flangerDelay[(size_t) ch].write (sel[ch] + softClip (flangerFb[ch] * 0.75f * depth));
                     const float delayed = flangerDelay[(size_t) ch].read (dSamples);
                     flangerFb[ch] = delayed;
-                    wet[ch] = delayed;
+                    wet[ch] = 0.5f * sel[ch] + 0.5f * delayed; // full comb, wet-only out
                 }
                 break;
             }
             case fxPhaser:
             {
-                additive = false;
-                insertMix = 0.5f * depth;   // effect level, as Flanger
                 for (int ch = 0; ch < 2; ++ch)
                 {
                     const float phase = lfoPhase + (ch == 1 ? 0.25f : 0.0f);
@@ -376,14 +382,12 @@ void DjddBeatFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::
                     for (auto& stage : phaserStages[(size_t) ch])
                         x = stage.process (x, coeff);
                     phaserFb[ch] = x;
-                    wet[ch] = x;
+                    wet[ch] = 0.5f * sel[ch] + 0.5f * x; // full phaser mix, wet-only out
                 }
                 break;
             }
             case fxFilter:
             {
-                additive = false;
-                insertMix = smoothstep (0.0f, 0.1f, depth);
                 const float lfo = 0.5f - 0.5f * std::cos (6.28318530718f * lfoPhase);
                 // One sweep per beat period; depth widens the sweep and adds resonance.
                 const float cutoff = expMap (expMap (4000.0f, 80.0f, depth),
@@ -398,8 +402,6 @@ void DjddBeatFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::
             }
             case fxTrans:
             {
-                additive = false;
-                insertMix = 1.0f;
                 // LEVEL/DEPTH = balance AND duty: deeper = longer and
                 // fuller cut. At max, open half the cycle, cut the
                 // other half to silence; at half depth the cut is
@@ -416,8 +418,11 @@ void DjddBeatFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::
 
         for (int ch = 0; ch < numChannels; ++ch)
         {
-            const float out = additive ? dry[ch] + wet[ch]
-                                       : unsel[ch] + (1.0f - insertMix) * sel[ch] + insertMix * wet[ch];
+            // Engaged = 100% wet (see engage above); dry only during
+            // the 0..5% engage ramp. unsel[] intentionally unused:
+            // unselected bands do not pass dry.
+            juce::ignoreUnused (unsel);
+            const float out = (1.0f - engage) * dry[ch] + engage * wet[ch];
             data[ch][n] = clampf (out, -1.5f, 1.5f) * outGain; // last-resort ceiling, trim after
         }
 

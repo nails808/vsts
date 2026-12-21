@@ -673,7 +673,7 @@ void DjddBeatFxEditor::handleAsyncUpdate()
 
 void DjddBeatFxEditor::onTimerTick()
 {
-    cachedBpm = (float) beatProcessor.hostBpm();
+    cachedBpm = (float) beatProcessor.displayBpm(); // audio-thread cache; UI play head is invalid in some hosts
     refreshFromParameters();
 }
 

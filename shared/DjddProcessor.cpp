@@ -55,6 +55,18 @@ void DjddProcessor::processBlock (juce::AudioBuffer<float>& buffer,
          channel < getTotalNumOutputChannels(); ++channel)
         buffer.clear (channel, 0, buffer.getNumSamples());
 
+    // Cache host position on the audio thread for the editor and for
+    // phase-locking tempo LFOs/gates to the DAW grid.
+    if (auto* playHead = getPlayHead())
+        if (auto position = playHead->getPosition())
+        {
+            if (auto bpm = position->getBpm(); bpm && *bpm > 0.0)
+                cachedHostBpm.store (*bpm);
+            if (auto ppq = position->getPpqPosition())
+                cachedHostPpq.store (*ppq);
+            cachedHostPlaying.store (position->getIsPlaying());
+        }
+
     processAudio (buffer, midiMessages);
 }
 
@@ -68,6 +80,15 @@ double DjddProcessor::hostBpm()
                     return *bpm;
 
     return 120.0;
+}
+
+double DjddProcessor::hostPpq()
+{
+    if (auto* playHead = getPlayHead())
+        if (auto position = playHead->getPosition())
+            if (auto ppq = position->getPpqPosition())
+                return *ppq;
+    return -1.0;
 }
 
 bool DjddProcessor::hostIsPlaying()
