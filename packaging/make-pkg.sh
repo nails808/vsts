@@ -18,16 +18,15 @@
 #                                           /Applications for 303/808/909/SEQ)
 #                                           and README.txt. No bare
 #                                           .vst3/.component/.app in buyer zips.
-#   <output-dir>/noise-vst-mac.zip          noise VST3 + AU + install README
-#                                           (unchanged; noise has no standalone)
 #
 # Standalone apps exist ONLY for DJDD-303, DJDD-808, DJDD-909 and DJDD-SEQ
 # (CMake STANDALONE option). Any other .app found in the build tree (stale
 # artefacts from before 21 Dec 2026) is ignored, never packaged.
 #
-# noise is NOT part of the US$20 FX suite: it is excluded from the .pkg
-# and the per-plugin suite zips, and shipped only as noise-vst-mac.zip
-# with the US$29 noise bundle.
+# noise is NOT part of the US$20 FX suite and is not built by CI
+# (-DDJDD_BUILD_NOISE is OFF by default): if a locally built noise bundle
+# is present in the build tree it is excluded from the .pkg and the
+# per-plugin suite zips, and no noise zip is produced here.
 set -euo pipefail
 
 BUILD_DIR="${1:-build}"
@@ -41,8 +40,6 @@ OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 # The only products with a standalone app.
 STANDALONE_PRODUCTS=("DJDD-303" "DJDD-808" "DJDD-909" "DJDD-SEQ")
@@ -141,23 +138,15 @@ all_vst3=("$BUILD_DIR"/*_artefacts/Release/VST3/*.vst3)
 all_au=("$BUILD_DIR"/*_artefacts/Release/AU/*.component)
 all_apps=("$BUILD_DIR"/*_artefacts/Release/Standalone/*.app)
 
-# Split noise out of the FX suite artefacts, and keep standalone apps
-# for the four instrument products only.
+# Exclude noise from the FX suite artefacts if present (local opt-in
+# build only; CI does not build it), and keep standalone apps for the
+# four instrument products only.
 vst3_bundles=() au_bundles=() standalone_apps=()
-noise_vst3="" noise_au=""
 for bundle in "${all_vst3[@]}"; do
-    if [ "$(basename "$bundle")" = "noise.vst3" ]; then
-        noise_vst3="$bundle"
-    else
-        vst3_bundles+=("$bundle")
-    fi
+    [ "$(basename "$bundle")" = "noise.vst3" ] || vst3_bundles+=("$bundle")
 done
 for bundle in "${all_au[@]}"; do
-    if [ "$(basename "$bundle")" = "noise.component" ]; then
-        noise_au="$bundle"
-    else
-        au_bundles+=("$bundle")
-    fi
+    [ "$(basename "$bundle")" = "noise.component" ] || au_bundles+=("$bundle")
 done
 for app in "${all_apps[@]}"; do
     app_product="$(basename "$app" .app)"
@@ -253,20 +242,3 @@ for bundle in "${vst3_bundles[@]}"; do
     ditto -c -k "$zip_stage" "$OUT_DIR/macos/$zip_name"
     echo "Built $OUT_DIR/macos/$zip_name"
 done
-
-#==============================================================================
-# noise zip: VST3 + AU + install README (user Library paths, quarantine
-# step). Kept out of the suite .pkg above on purpose. Unchanged.
-if [ -n "$noise_vst3" ]; then
-    noise_stage="$STAGE/noise-zip"
-    mkdir -p "$noise_stage"
-    ditto "$noise_vst3" "$noise_stage/noise.vst3"
-    if [ -n "$noise_au" ]; then
-        ditto "$noise_au" "$noise_stage/noise.component"
-    fi
-    cp "$SCRIPT_DIR/noise/README-mac.txt" "$noise_stage/README.txt"
-    ditto -c -k "$noise_stage" "$OUT_DIR/noise-vst-mac.zip"
-    echo "Built $OUT_DIR/noise-vst-mac.zip"
-else
-    echo "warning: noise.vst3 not found, skipping noise-vst-mac.zip" >&2
-fi

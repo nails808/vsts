@@ -169,18 +169,20 @@ djdd_add_plugin(djdd-seq       DjddSeq           "DJDD-SEQ"           DjSQ SYNTH
 
 #==============================================================================
 # noise — sample-browser plugin for the noise desktop app. NOT part of the
-# US$20 FX suite: excluded from the suite .pkg / Inno installers and the
-# suite release assets (see packaging/make-pkg.sh and the release workflow);
-# shipped as noise-vst-mac.zip / noise-vst-windows.zip with the US$29 noise
-# bundle. Versioned with the noise desktop app (pubspec 1.0.0), not the
-# suite 1.0.<run> number. Own licence module against the noise licence
-# worker — shared/License.cpp (direct Gumroad) must not be used here.
-djdd_add_plugin(noise DjddNoise "noise" Nois
-    VERSION 1.0.0
-    BUNDLE_ID "com.nails808.noise.plugin"
-    KEYBOARD_FOCUS
-    NO_SHARED
-    DEFS JUCE_USE_MP3AUDIOFORMAT=1)
+# US$20 FX suite and NOT built by CI (Bobby, 21 Dec 2026): opt in locally
+# with -DDJDD_BUILD_NOISE=ON. Versioned with the noise desktop app
+# (pubspec 1.0.0), not the suite 1.0.<run> number. Own licence module
+# against the noise licence worker — shared/License.cpp (direct Gumroad)
+# must not be used here.
+option(DJDD_BUILD_NOISE "Build the noise plugin (not part of the DJDD suite / CI)" OFF)
+if(DJDD_BUILD_NOISE)
+    djdd_add_plugin(noise DjddNoise "noise" Nois
+        VERSION 1.0.0
+        BUNDLE_ID "com.nails808.noise.plugin"
+        KEYBOARD_FOCUS
+        NO_SHARED
+        DEFS JUCE_USE_MP3AUDIOFORMAT=1)
+endif()
 
 #==============================================================================
 # Optional headless editor snapshot tools (GUI mockups):
@@ -201,9 +203,13 @@ if(DJDD_SNAPSHOT_TOOLS)
             juce::juce_gui_basics
             juce::juce_recommended_config_flags)
     endfunction()
-    foreach(t DjddBeatFx DjddSoundColorFx DjddRmxFx DjddXoneEq DjddDjmEq
-              DjddXoneFx DjddModel1 DjddUrei1620 DjddDd8 DjddRv6 DjddRe2
-              Djdd303 Djdd808 Djdd909 DjddSeq DjddNoise)
+    set(snapshot_targets DjddBeatFx DjddSoundColorFx DjddRmxFx DjddXoneEq
+        DjddDjmEq DjddXoneFx DjddModel1 DjddUrei1620 DjddDd8 DjddRv6 DjddRe2
+        Djdd303 Djdd808 Djdd909 DjddSeq)
+    if(DJDD_BUILD_NOISE)
+        list(APPEND snapshot_targets DjddNoise)
+    endif()
+    foreach(t IN LISTS snapshot_targets)
         djdd_add_snapshot(${t})
     endforeach()
 endif()
