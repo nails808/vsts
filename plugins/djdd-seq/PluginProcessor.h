@@ -76,6 +76,13 @@ public:
     juce::String sampleDisplayName (int track) const;
     juce::String samplePath (int track) const;
     bool hasSample (int track) const;
+    /** Min/max peaks of the loaded sample in numBins columns, for the
+        editor's Tab 2 waveforms. Returns false when no sample is
+        loaded (mins/maxs then hold numBins zeroes). */
+    bool getWaveformPeaks (int track, int numBins,
+                           std::vector<float>& mins,
+                           std::vector<float>& maxs,
+                           double& lengthSeconds) const;
     void previewTrack (int track) { previewAtomic.store (track); }
 
     //======================================================================

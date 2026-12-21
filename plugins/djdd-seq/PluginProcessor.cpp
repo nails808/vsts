@@ -350,6 +350,46 @@ juce::String DjddSeqProcessor::samplePath (int track) const
     return samples[(size_t) track] != nullptr ? samples[(size_t) track]->path
                                               : juce::String();
 }
+bool DjddSeqProcessor::getWaveformPeaks (int track, int numBins,
+                                         std::vector<float>& mins,
+                                         std::vector<float>& maxs,
+                                         double& lengthSeconds) const
+{
+    numBins = juce::jmax (1, numBins);
+    mins.assign ((size_t) numBins, 0.0f);
+    maxs.assign ((size_t) numBins, 0.0f);
+    lengthSeconds = 0.0;
+    std::shared_ptr<const SampleData> sample;
+    {
+        const juce::SpinLock::ScopedLockType lock (sampleLock);
+        if (track >= 0 && track < numTracks)
+            sample = samples[(size_t) track];
+    }
+    if (sample == nullptr || sample->buffer.getNumSamples() <= 0)
+        return false;
+    const auto& buffer = sample->buffer;
+    const int numSamples = buffer.getNumSamples();
+    lengthSeconds = (double) numSamples / juce::jmax (1.0, sample->sampleRate);
+    for (int bin = 0; bin < numBins; ++bin)
+    {
+        const int start = (int) ((std::int64_t) bin * numSamples / numBins);
+        const int end = juce::jmax (start + 1,
+                                    (int) ((std::int64_t) (bin + 1) * numSamples / numBins));
+        float lo = 0.0f, hi = 0.0f;
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+        {
+            const float* data = buffer.getReadPointer (ch);
+            for (int i = start; i < juce::jmin (end, numSamples); ++i)
+            {
+                lo = juce::jmin (lo, data[i]);
+                hi = juce::jmax (hi, data[i]);
+            }
+        }
+        mins[(size_t) bin] = juce::jlimit (-1.0f, 1.0f, lo);
+        maxs[(size_t) bin] = juce::jlimit (-1.0f, 1.0f, hi);
+    }
+    return true;
+}
 
 //==============================================================================
 // State: APVTS + patterns + chain + sample paths.

@@ -106,13 +106,22 @@ void SeqKnob::resized()
 
 void SeqKnob::paint (juce::Graphics& g)
 {
+    // Auto-fit so long labels (RELEASE, THRESH) stay readable in the
+    // narrow Tab 2 chain cells as well as the wide header cells.
+    auto fitted = [] (const juce::String& text, int width, float kerning)
+    {
+        const float perChar = 0.72f + kerning;
+        const float size = text.isEmpty() ? 10.5f
+            : juce::jmin (10.5f, (float) width / (perChar * (float) text.length()));
+        return font (juce::jmax (7.5f, size), true, kerning);
+    };
     g.setColour (printMuted);
-    g.setFont (font (10.5f, true, 0.12f));
+    g.setFont (fitted (name, labelBounds.getWidth(), 0.12f));
     g.drawText (name, labelBounds, juce::Justification::centred, false);
+    const auto value = format (slider.getValue());
     g.setColour (printWhite);
-    g.setFont (font (10.5f, true));
-    g.drawText (format (slider.getValue()), valueBounds,
-                juce::Justification::centred, false);
+    g.setFont (fitted (value, valueBounds.getWidth(), 0.0f));
+    g.drawText (value, valueBounds, juce::Justification::centred, false);
 }
 
 } // namespace djdd_seq_editor
@@ -323,12 +332,10 @@ DjddSeqEditor::DjddSeqEditor (DjddSeqProcessor& processor)
         const juce::String id (DjddSeqProcessor::trackId (t));
         auto& mute = muteButtons[(size_t) t];
         auto& solo = soloButtons[(size_t) t];
-        auto& expand = expandButtons[(size_t) t];
         mute.setButtonText ("M");
         solo.setButtonText ("S");
         styleButton (mute, "Mute " + juce::String (DjddSeqProcessor::trackName (t)));
         styleButton (solo, "Solo " + juce::String (DjddSeqProcessor::trackName (t)));
-        styleButton (expand, "Show/hide track parameters");
         mute.setClickingTogglesState (true);
         solo.setClickingTogglesState (true);
         if (auto* p = proc.apvts.getParameter (id + "Mute"))
@@ -337,58 +344,76 @@ DjddSeqEditor::DjddSeqEditor (DjddSeqProcessor& processor)
         if (auto* p = proc.apvts.getParameter (id + "Solo"))
             soloAttachments[(size_t) t] =
                 std::make_unique<juce::ButtonParameterAttachment> (*p, solo);
-        expand.onClick = [this, t]
-        {
-            setExpandedTrack (expandedTrack == t ? -1 : t);
-        };
         addAndMakeVisible (mute);
         addAndMakeVisible (solo);
-        addAndMakeVisible (expand);
     }
 
-    // Expanded chain knobs: Sample(3) Destroy(3) FX(3) Comp(4) Level(2).
+    // Chain knobs per track: Sample(3) Destroy(3) FX(3) Comp(4) Level(2).
     static const struct { const char* suffix; const char* label;
                           std::function<juce::String (double)> fmt; } knobDefs[15] = {
         { "Tone", "TONE", noValue }, { "Decay", "DECAY", noValue },
         { "Sat", "SAT", noValue },
         { "Drive", "DRIVE", noValue }, { "Crush", "CRUSH", noValue },
         { "Filter", "FILTER", noValue },
-        { "Echo", "ECHO", noValue }, { "Delay", "DELAY", noValue },
+        { "Echo", "ECHO", noValue },
+        { "Delay", "DELAY", [] (double) { return juce::String ("3/16"); } },
         { "Reverb", "REVERB", noValue },
         { "Thresh", "THRESH", db }, { "Ratio", "RATIO", ratioText },
         { "Attack", "ATTACK", noValue }, { "Release", "RELEASE", noValue },
         { "Vol", "VOL", db }, { "Pan", "PAN", panText },
     };
-    for (int i = 0; i < 15; ++i)
+    // Tab 2 chain controls: every track bound once, in chain order.
+    for (int t = 0; t < DjddSeqProcessor::numTracks; ++t)
     {
-        chainKnobs[(size_t) i] = std::make_unique<djdd_seq_editor::SeqKnob> (
-            proc.apvts, juce::String (DjddSeqProcessor::trackId (0)) + knobDefs[i].suffix,
-            knobDefs[i].label, knobDefs[i].fmt);
-        addAndMakeVisible (*chainKnobs[(size_t) i]);
+        const juce::String id (DjddSeqProcessor::trackId (t));
+        for (int i = 0; i < 15; ++i)
+        {
+            chainKnobs[(size_t) t][(size_t) i] =
+                std::make_unique<djdd_seq_editor::SeqKnob> (
+                    proc.apvts, id + knobDefs[i].suffix,
+                    knobDefs[i].label, knobDefs[i].fmt);
+            addChildComponent (*chainKnobs[(size_t) t][(size_t) i]);
+        }
+        auto& rev = revButtons[(size_t) t];
+        auto& choke = chokeButtons[(size_t) t];
+        rev.setButtonText ("OFF");
+        choke.setButtonText ("-");
+        styleButton (rev, "Reverse playback ("                          + juce::String (DjddSeqProcessor::trackName (t)) + ")");
+        styleButton (choke, "Choke group: tracks in the same group cut each other off. Click to cycle.");
+        rev.onClick = [this, t]
+        {
+            const juce::String pid = juce::String (DjddSeqProcessor::trackId (t)) + "Rev";
+            setParam (pid.toRawUTF8(), paramValue (pid.toRawUTF8()) > 0.5f ? 0.0f : 1.0f);
+            refreshButtons();
+        };
+        choke.onClick = [this, t]
+        {
+            const juce::String pid = juce::String (DjddSeqProcessor::trackId (t)) + "Choke";
+            const int next = ((int) paramValue (pid.toRawUTF8()) + 1) % 5;
+            setParam (pid.toRawUTF8(), (float) next);
+            refreshButtons();
+        };
+        addChildComponent (rev);
+        addChildComponent (choke);
     }
-    styleButton (revButton, "Reverse playback");
-    styleButton (chokeButton, "Choke group: tracks in the same group cut each other off. Click to cycle.");
-    revButton.onClick = [this]
+
+    // Tab menu, very bottom-left above the footer.
+    tabButtons[0].setButtonText ("1  SEQUENCER");
+    tabButtons[1].setButtonText ("2  TRACKS");
+    styleButton (tabButtons[0], "Tab 1: tracks + step sequencer");
+    styleButton (tabButtons[1], "Tab 2: waveforms + track parameters/effects");
+    for (int tab = 0; tab < 2; ++tab)
     {
-        if (expandedTrack < 0) return;
-        const juce::String id = juce::String (DjddSeqProcessor::trackId (expandedTrack)) + "Rev";
-        setParam (id.toRawUTF8(), paramValue (id.toRawUTF8()) > 0.5f ? 0.0f : 1.0f);
-        refreshButtons();
-    };
-    chokeButton.onClick = [this]
-    {
-        if (expandedTrack < 0) return;
-        const juce::String id = juce::String (DjddSeqProcessor::trackId (expandedTrack)) + "Choke";
-        const int next = ((int) paramValue (id.toRawUTF8()) + 1) % 5;
-        setParam (id.toRawUTF8(), (float) next);
-        refreshButtons();
-    };
-    addAndMakeVisible (revButton);
-    addAndMakeVisible (chokeButton);
+        tabButtons[(size_t) tab].onClick = [this, tab] { setTab (tab); };
+        addAndMakeVisible (tabButtons[(size_t) tab]);
+    }
+    // Headless snapshot/mockup aid: DJDD_SEQ_TAB=2 opens on Tab 2.
+    if (juce::SystemStats::getEnvironmentVariable ("DJDD_SEQ_TAB", {}) == "2")
+        currentTab = 1;
 
     setSize (1400, 1150);
     setResizeLimits (1100, 860, 1600, 1200);
-    setExpandedTrack (0);
+    setTab (currentTab);
     refreshButtons();
     refreshTimer.startTimer (33);
 }
@@ -410,31 +435,18 @@ float DjddSeqEditor::paramValue (const char* id) const
     return 0.0f;
 }
 
-void DjddSeqEditor::setExpandedTrack (int track)
+void DjddSeqEditor::setTab (int tab)
 {
-    expandedTrack = track;
-    const bool show = track >= 0;
-    revButton.setVisible (show);
-    chokeButton.setVisible (show);
-    for (auto& k : chainKnobs)
-        k->setVisible (show);
-    if (show)
-    {
-        static const char* const suffixes[15] =
-            { "Tone", "Decay", "Sat", "Drive", "Crush", "Filter",
-              "Echo", "Delay", "Reverb", "Thresh", "Ratio", "Attack",
-              "Release", "Vol", "Pan" };
-        static const char* const labels[15] =
-            { "TONE", "DECAY", "SAT", "DRIVE", "CRUSH", "FILTER",
-              "ECHO", "DELAY", "REVERB", "THRESH", "RATIO", "ATTACK",
-              "RELEASE", "VOL", "PAN" };
-        const juce::String id (DjddSeqProcessor::trackId (track));
-        for (int i = 0; i < 15; ++i)
-            chainKnobs[(size_t) i]->setParameter (id + suffixes[i], labels[i]);
-    }
+    currentTab = juce::jlimit (0, 1, tab);
+    const bool tracks = currentTab == 1;
     for (int t = 0; t < DjddSeqProcessor::numTracks; ++t)
-        expandButtons[(size_t) t].setButtonText (
-            juce::String::charToString (t == expandedTrack ? 0x25b2 : 0x25bc));
+    {
+        revButtons[(size_t) t].setVisible (tracks);
+        chokeButtons[(size_t) t].setVisible (tracks);
+        for (auto& k : chainKnobs[(size_t) t])
+            k->setVisible (tracks);
+    }
+    refreshButtons();
     resized();
     repaint();
 }
@@ -444,6 +456,17 @@ void DjddSeqEditor::resized()
 {
     DjddEditorBase::resized();
     auto area = contentArea().reduced (12, 4); // equal margins all round
+
+    // Tab menu strip: very bottom-left, above the shared footer.
+    tabBarBounds = area.removeFromBottom (48);
+    {
+        auto tabs = tabBarBounds.withHeight (40)
+                        .withY (tabBarBounds.getBottom() - 40);
+        tabButtons[0].setBounds (tabs.removeFromLeft (168));
+        tabs.removeFromLeft (8);
+        tabButtons[1].setBounds (tabs.removeFromLeft (140));
+    }
+    area.removeFromBottom (10);
 
     // Header
     headerBounds = area.removeFromTop (88);
@@ -492,67 +515,78 @@ void DjddSeqEditor::resized()
     area.removeFromTop (8);
     numbersBounds = area.removeFromTop (18);
 
-    // Track rows (+ expanded panel under the expanded track)
-    const int expandedH = expandedTrack >= 0 ? 122 : 0;
+    // Track rows: all 10, same rows on both tabs.
     const int rowGap = 8;
-    const int rowH = (area.getHeight() - expandedH
-                      - rowGap * DjddSeqProcessor::numTracks)
+    const int rowH = (area.getHeight()
+                      - rowGap * (DjddSeqProcessor::numTracks - 1))
                      / DjddSeqProcessor::numTracks;
     int y = area.getY();
     for (int t = 0; t < DjddSeqProcessor::numTracks; ++t)
     {
         rowBounds[(size_t) t] = { area.getX(), y, area.getWidth(), rowH };
         y += rowH + rowGap;
-        if (t == expandedTrack)
-        {
-            expandedBounds = { area.getX(), y - rowGap + 2, area.getWidth(), expandedH - 2 };
-            y += expandedH;
-        }
     }
-    if (expandedTrack < 0)
-        expandedBounds = {};
 
-    // Steps: square, even spacing, right of name + M/S/arrow.
-    const int leftBlock = 216 + 12 + 42 + 8 + 42 + 8 + 42;
+    // Tab 1 steps: square, even spacing, right of name + M/S.
+    const int leftBlock = 216 + 12 + 42 + 8 + 42;
     stepsX = area.getX() + leftBlock + 14;
     const int stepsW = area.getRight() - stepsX;
     stepGap = 6;
     stepSize = juce::jmin (rowH - 8, (stepsW - stepGap * 15) / 16);
 
+    // Tab 2 columns: name 168 | M/S stacked 34 | waveform | 17 chain
+    // cells filling the rest, so the chain ends flush with the rows.
+    chainCellW = juce::jlimit (34, 52,
+                               (area.getWidth() - 230 - 240) / 17);
+    const int waveformW = area.getWidth() - 230 - chainCellW * 17;
+    chainX = area.getX() + 168 + 8 + 34 + 8 + waveformW + 12;
+
     for (int t = 0; t < DjddSeqProcessor::numTracks; ++t)
     {
-        auto r = rowBounds[(size_t) t];
-        r.removeFromLeft (216 + 12);
-        const int btnH = juce::jmin (42, rowH - 12);
-        muteButtons[(size_t) t].setBounds (
-            r.removeFromLeft (42).withSizeKeepingCentre (42, btnH));
-        r.removeFromLeft (8);
-        soloButtons[(size_t) t].setBounds (
-            r.removeFromLeft (42).withSizeKeepingCentre (42, btnH));
-        r.removeFromLeft (8);
-        expandButtons[(size_t) t].setBounds (
-            r.removeFromLeft (42).withSizeKeepingCentre (42, btnH));
+        const auto row = rowBounds[(size_t) t];
+        if (currentTab == 0)
+        {
+            auto r = row;
+            r.removeFromLeft (216 + 12);
+            const int btnH = juce::jmin (42, rowH - 12);
+            muteButtons[(size_t) t].setBounds (
+                r.removeFromLeft (42).withSizeKeepingCentre (42, btnH));
+            r.removeFromLeft (8);
+            soloButtons[(size_t) t].setBounds (
+                r.removeFromLeft (42).withSizeKeepingCentre (42, btnH));
+        }
+        else
+        {
+            const int msX = row.getX() + 168 + 8;
+            const int msH = (rowH - 6) / 2;
+            muteButtons[(size_t) t].setBounds (msX, row.getY(), 34, msH);
+            soloButtons[(size_t) t].setBounds (msX, row.getY() + msH + 6, 34, msH);
+        }
+        waveformBounds[(size_t) t] = { row.getX() + 168 + 8 + 34 + 8,
+                                       row.getY() + 6, waveformW, rowH - 12 };
     }
-    layoutExpandedPanel();
+    layoutTrackChains();
 }
 
-void DjddSeqEditor::layoutExpandedPanel()
+void DjddSeqEditor::layoutTrackChains()
 {
-    if (expandedTrack < 0 || expandedBounds.isEmpty())
-        return;
-    // 17 equal cells: Playback(2) Sample(3) Destroy(3) FX(3) Comp(4) Level(2)
-    auto area = expandedBounds.reduced (14, 8);
-    area.removeFromTop (18); // group labels (painted)
-    const int cellW = area.getWidth() / 17;
-    auto cell = [&] (int i)
+    // 17 equal cells per track: Playback(2) Sample(3) Destroy(3)
+    // FX(3) Compressor(4) Level(2), in chain order.
+    for (int t = 0; t < DjddSeqProcessor::numTracks; ++t)
     {
-        return juce::Rectangle<int> (area.getX() + i * cellW, area.getY(),
-                                     cellW, area.getHeight());
-    };
-    revButton.setBounds (cell (0).reduced (8, 18));
-    chokeButton.setBounds (cell (1).reduced (8, 18));
-    for (int i = 0; i < 15; ++i)
-        chainKnobs[(size_t) i]->setBounds (cell (i + 2));
+        const auto row = rowBounds[(size_t) t];
+        auto cell = [&] (int i)
+        {
+            return juce::Rectangle<int> (chainX + i * chainCellW, row.getY(),
+                                         chainCellW, row.getHeight());
+        };
+        revButtons[(size_t) t].setBounds (cell (0).reduced (5, 0)
+                                              .withTrimmedTop (10).withHeight (36));
+        chokeButtons[(size_t) t].setBounds (cell (1).reduced (5, 0)
+                                                .withTrimmedTop (10).withHeight (36));
+        for (int i = 0; i < 15; ++i)
+            chainKnobs[(size_t) t][(size_t) i]->setBounds (cell (i + 2));
+    }
 }
 
 juce::Rectangle<int> DjddSeqEditor::stepBounds (int track, int step) const
@@ -565,7 +599,9 @@ juce::Rectangle<int> DjddSeqEditor::nameBounds (int track) const
 {
     const auto row = rowBounds[(size_t) track];
     const int h = juce::jmin (48, row.getHeight() - 10);
-    return { row.getX() + 8, row.getCentreY() - h / 2, 216, h };
+    const int w = currentTab == 0 ? 216 : 168;
+    return { row.getX() + (currentTab == 0 ? 8 : 0),
+             row.getCentreY() - h / 2, w, h };
 }
 int DjddSeqEditor::trackAtY (int y) const
 {
@@ -699,21 +735,49 @@ void DjddSeqEditor::paint (juce::Graphics& g)
                     juce::Justification::centredRight, false);
     }
 
-    // Step numbers + SAMPLE caption
-    g.setColour (printMuted);
-    g.setFont (font (10.5f, true, 0.14f));
-    g.drawText ("SAMPLE", numbersBounds.withWidth (120),
-                juce::Justification::centredLeft, false);
     const int current = proc.currentStep();
     const int edit = proc.getEditPattern();
-    for (int s = 0; s < DjddSeqProcessor::numSteps; ++s)
+    if (currentTab == 0)
     {
-        g.setColour (s == current ? red : printMuted);
-        g.setFont (font (11.0f, true));
-        g.drawText (juce::String (s + 1),
-                    numbersBounds.withX (stepsX + s * (stepSize + stepGap))
-                                 .withWidth (stepSize),
-                    juce::Justification::centred, false);
+        // Step numbers + SAMPLE caption; red current step, Tab 1 only.
+        g.setColour (printMuted);
+        g.setFont (font (10.5f, true, 0.14f));
+        g.drawText ("SAMPLE", numbersBounds.withWidth (120),
+                    juce::Justification::centredLeft, false);
+        for (int s = 0; s < DjddSeqProcessor::numSteps; ++s)
+        {
+            g.setColour (s == current ? red : printMuted);
+            g.setFont (font (11.0f, true));
+            g.drawText (juce::String (s + 1),
+                        numbersBounds.withX (stepsX + s * (stepSize + stepGap))
+                                     .withWidth (stepSize),
+                        juce::Justification::centred, false);
+        }
+    }
+    else
+    {
+        // Tab 2 column captions: chain groups in chain order.
+        g.setColour (printMuted);
+        g.setFont (font (10.5f, true, 0.14f));
+        g.drawText ("TRACK", numbersBounds.withWidth (168),
+                    juce::Justification::centredLeft, false);
+        if (! waveformBounds[0].isEmpty())
+            g.drawText ("WAVEFORM",
+                        numbersBounds.withX (waveformBounds[0].getX())
+                                     .withWidth (waveformBounds[0].getWidth()),
+                        juce::Justification::centredLeft, false);
+        static const struct { const char* name; int first; int count; } groups[6] = {
+            { "PLAYBACK", 0, 2 }, { "SAMPLE", 2, 3 }, { "DESTROY", 5, 3 },
+            { "FX", 8, 3 }, { "COMPRESSOR", 11, 4 }, { "LEVEL", 15, 2 },
+        };
+        g.setFont (font (10.5f, true, 0.18f));
+        for (const auto& gr : groups)
+            g.drawText (gr.name,
+                        juce::Rectangle<int> (chainX + gr.first * chainCellW,
+                                              numbersBounds.getY(),
+                                              gr.count * chainCellW,
+                                              numbersBounds.getHeight()),
+                        juce::Justification::centred, false);
     }
 
     // Track rows
@@ -722,31 +786,78 @@ void DjddSeqEditor::paint (juce::Graphics& g)
         const auto row = rowBounds[(size_t) t];
         g.setColour (rowFace);
         g.fillRect (row);
-        if (t == expandedTrack)
-        {
-            auto frame = row.withBottom (expandedBounds.getBottom());
-            g.setColour (panel);
-            g.fillRect (expandedBounds);
-            g.setColour (printWhite.withAlpha (0.75f));
-            g.drawRect (frame, 1);
-        }
         // Sample name box
         const auto name = nameBounds (t);
         g.setColour (juce::Colour (0xff050505));
         g.fillRect (name);
         g.setColour (hairline);
         g.drawRect (name, 1);
-        g.setColour (printMuted);
-        g.setFont (font (12.0f, true));
-        g.drawText (juce::String (t + 1), name.reduced (8, 0).withWidth (24),
-                    juce::Justification::centredLeft, false);
-        g.setColour (proc.hasSample (t) ? printWhite : printWhite.withAlpha (0.82f));
-        g.setFont (font (15.5f, true));
-        g.drawText (proc.sampleDisplayName (t),
-                    name.reduced (8, 0).withTrimmedLeft (26),
-                    juce::Justification::centredLeft, false);
+        if (currentTab == 0)
+        {
+            // Track name with loaded indicator: red dot = sample
+            // loaded on this track, grey dot = none loaded.
+            const bool loaded = proc.hasSample (t);
+            const float dotR = 5.0f;
+            const juce::Point<float> dotCentre { (float) name.getX() + 17.0f,
+                                                 (float) name.getCentreY() };
+            g.setColour (loaded ? red : printMuted.withAlpha (0.45f));
+            g.fillEllipse (juce::Rectangle<float> (dotR * 2.0f, dotR * 2.0f)
+                               .withCentre (dotCentre));
+            auto text = name.reduced (8, 4).withTrimmedLeft (24);
+            g.setColour (printWhite);
+            g.setFont (font (15.5f, true));
+            g.drawText (DjddSeqProcessor::trackName (t),
+                        text.removeFromTop (22),
+                        juce::Justification::centredLeft, true);
+            g.setColour (loaded ? printMuted
+                                : printMuted.withAlpha (0.65f));
+            g.setFont (font (10.5f, true));
+            g.drawText (loaded ? proc.sampleDisplayName (t)
+                               : juce::String ("NO SAMPLE"),
+                        text, juce::Justification::centredLeft, true);
+        }
+        else
+        {
+            g.setColour (printMuted);
+            g.setFont (font (12.0f, true));
+            g.drawText (juce::String (t + 1), name.reduced (8, 0).withWidth (24),
+                        juce::Justification::centredLeft, false);
+            auto text = name.reduced (8, 4).withTrimmedLeft (26);
+            g.setColour (printWhite);
+            g.setFont (font (14.0f, true, 0.06f));
+            g.drawText (juce::String (DjddSeqProcessor::trackName (t)).toUpperCase(),
+                        text.removeFromTop (20),
+                        juce::Justification::centredLeft, true);
+            g.setColour (proc.hasSample (t) ? printMuted
+                                            : printMuted.withAlpha (0.7f));
+            g.setFont (font (11.0f, true));
+            g.drawText (proc.sampleDisplayName (t), text,
+                        juce::Justification::centredLeft, true);
+            paintWaveform (g, t);
+            // Chain group separators + Rev/Choke captions
+            g.setColour (hairline);
+            for (int first : { 2, 5, 8, 11, 15 })
+            {
+                const int x = chainX + first * chainCellW;
+                g.drawVerticalLine (x, (float) row.getY() + 6.0f,
+                                    (float) row.getBottom() - 6.0f);
+            }
+            g.setColour (printMuted);
+            g.setFont (font (10.0f, true, 0.1f));
+            g.drawText ("REV",
+                        revButtons[(size_t) t].getBounds()
+                            .withY (revButtons[(size_t) t].getBottom() + 3)
+                            .withHeight (14),
+                        juce::Justification::centred, false);
+            g.drawText ("CHOKE",
+                        chokeButtons[(size_t) t].getBounds()
+                            .withY (chokeButtons[(size_t) t].getBottom() + 3)
+                            .withHeight (14),
+                        juce::Justification::centred, false);
+            continue; // no steps / no red playhead on Tab 2
+        }
 
-        // Steps
+        // Steps (Tab 1 only, red current-step column)
         for (int s = 0; s < DjddSeqProcessor::numSteps; ++s)
         {
             const auto cell = stepBounds (t, s);
@@ -783,44 +894,76 @@ void DjddSeqEditor::paint (juce::Graphics& g)
         }
     }
 
-    // Expanded panel group labels + separators + Rev/Choke captions
-    if (expandedTrack >= 0 && ! expandedBounds.isEmpty())
+    // Hint beside the tab menu (bottom-left, above the footer).
+    g.setColour (printMuted);
+    g.setFont (font (10.5f, true, 0.12f));
+    g.drawText (currentTab == 0
+                    ? "TRACKS + STEPS - PARAMETERS / EFFECTS ON TAB 2"
+                    : "DRAG A SAMPLE ONTO A WAVEFORM - CLICK WAVEFORM TO BROWSE",
+                tabBarBounds.withTrimmedLeft (168 + 8 + 140 + 20)
+                            .withHeight (40)
+                            .withY (tabBarBounds.getBottom() - 40),
+                juce::Justification::centredLeft, false);
+}
+
+//==============================================================================
+const DjddSeqEditor::WaveCache& DjddSeqEditor::waveformFor (int track)
+{
+    auto& cache = waveCaches[(size_t) track];
+    const auto key = proc.samplePath (track) + "|"
+                   + proc.sampleDisplayName (track);
+    if (key != cache.key)
     {
-        auto area = expandedBounds.reduced (14, 8);
-        const int cellW = area.getWidth() / 17;
-        static const struct { const char* name; int first; int count; } groups[6] = {
-            { "PLAYBACK", 0, 2 }, { "SAMPLE", 2, 3 }, { "DESTROY", 5, 3 },
-            { "FX", 8, 3 }, { "COMPRESSOR", 11, 4 }, { "LEVEL", 15, 2 },
-        };
-        g.setColour (printMuted);
-        g.setFont (font (10.5f, true, 0.18f));
-        for (const auto& gr : groups)
-        {
-            g.drawText (gr.name,
-                        juce::Rectangle<int> (area.getX() + gr.first * cellW, area.getY(),
-                                              gr.count * cellW, 16),
-                        juce::Justification::centred, false);
-            if (gr.first > 0)
-            {
-                g.setColour (hairline);
-                const int x = area.getX() + gr.first * cellW;
-                g.drawVerticalLine (x, (float) area.getY() + 4.0f,
-                                    (float) area.getBottom() - 4.0f);
-                g.setColour (printMuted);
-            }
-        }
-        g.setFont (font (10.5f, true, 0.12f));
-        g.drawText ("REV", revButton.getBounds().withY (revButton.getBottom() + 2).withHeight (14),
-                    juce::Justification::centred, false);
-        g.drawText ("CHOKE", chokeButton.getBounds().withY (chokeButton.getBottom() + 2).withHeight (14),
-                    juce::Justification::centred, false);
-        // Delay knob caption from the mockup
-        g.setColour (printMuted);
-        g.setFont (font (9.5f, true));
-        auto delayKnob = chainKnobs[7]->getBounds();
-        g.drawText ("3/16", delayKnob.removeFromBottom (14),
-                    juce::Justification::centred, false);
+        cache.key = key;
+        cache.hasSample = proc.getWaveformPeaks (track, 240, cache.mins,
+                                                 cache.maxs,
+                                                 cache.lengthSeconds);
     }
+    return cache;
+}
+
+void DjddSeqEditor::paintWaveform (juce::Graphics& g, int track)
+{
+    const auto box = waveformBounds[(size_t) track];
+    g.setColour (juce::Colour (0xff050505));
+    g.fillRect (box);
+    g.setColour (hairline);
+    g.drawRect (box, 1);
+    const auto& wave = waveformFor (track);
+    const float midY = (float) box.getCentreY();
+    const float halfH = (float) box.getHeight() * 0.5f - 5.0f;
+    if (! wave.hasSample || wave.mins.empty())
+    {
+        g.setColour (hairline.brighter (0.25f));
+        g.drawHorizontalLine (box.getCentreY(), (float) box.getX() + 6.0f,
+                              (float) box.getRight() - 6.0f);
+        g.setColour (printMuted.withAlpha (0.75f));
+        g.setFont (font (10.0f, true, 0.14f));
+        g.drawText ("DROP SAMPLE / CLICK TO LOAD",
+                    box.withHeight (16).withY (box.getCentreY() + 4),
+                    juce::Justification::centred, false);
+        return;
+    }
+    g.setColour (hairline);
+    g.drawHorizontalLine (box.getCentreY(), (float) box.getX() + 2.0f,
+                          (float) box.getRight() - 2.0f);
+    const int bins = (int) wave.mins.size();
+    const float innerW = (float) box.getWidth() - 8.0f;
+    g.setColour (printWhite.withAlpha (0.88f));
+    for (int i = 0; i < bins; ++i)
+    {
+        const float x = (float) box.getX() + 4.0f
+                      + innerW * (float) i / (float) bins;
+        const float top = midY - wave.maxs[(size_t) i] * halfH;
+        const float bottom = midY - wave.mins[(size_t) i] * halfH;
+        g.drawVerticalLine (juce::roundToInt (x), top,
+                            juce::jmax (bottom, top + 1.0f));
+    }
+    g.setColour (printMuted);
+    g.setFont (font (9.5f, true));
+    g.drawText (juce::String (wave.lengthSeconds, 2) + "s",
+                box.reduced (6, 3).removeFromBottom (13),
+                juce::Justification::centredRight, false);
 }
 
 //==============================================================================
@@ -833,28 +976,55 @@ void DjddSeqEditor::refreshButtons()
                           playing ? red : juce::Colour (0xff0a0a0a));
     const auto chain = proc.getChain();
     const int edit = proc.getEditPattern();
+    // Red = pattern currently playing (chain-aware, from the audio
+    // thread); white = editing pattern; bright text = in the chain.
+    const int playingPattern = proc.sequencerPlaying()
+                                   ? proc.playingPattern() : -1;
     for (int p = 0; p < DjddSeqProcessor::numPatterns; ++p)
     {
         auto& b = patternButtons[(size_t) p];
         const bool inChain = std::find (chain.begin(), chain.end(), p) != chain.end();
-        b.setToggleState (p == edit, juce::dontSendNotification);
+        const bool isPlaying = p == playingPattern;
+        b.setToggleState (false, juce::dontSendNotification);
         b.setColour (juce::TextButton::buttonColourId,
-                     p == edit ? printWhite : boxFace);
+                     isPlaying ? red : p == edit ? printWhite : boxFace);
+        b.setColour (juce::TextButton::buttonOnColourId,
+                     isPlaying ? red : printWhite);
         b.setColour (juce::TextButton::textColourOffId,
-                     p == edit ? juce::Colour (0xff0a0a0a)
-                               : inChain ? printWhite : printMuted);
+                     isPlaying ? printWhite
+                               : p == edit ? juce::Colour (0xff0a0a0a)
+                                           : inChain ? printWhite : printMuted);
+        b.setColour (juce::TextButton::textColourOnId,
+                     isPlaying ? printWhite : juce::Colour (0xff0a0a0a));
+        b.repaint();
     }
-    if (expandedTrack >= 0)
+    for (int tab = 0; tab < 2; ++tab)
     {
-        const juce::String id (DjddSeqProcessor::trackId (expandedTrack));
+        auto& b = tabButtons[(size_t) tab];
+        const bool active = tab == currentTab;
+        b.setToggleState (false, juce::dontSendNotification);
+        b.setColour (juce::TextButton::buttonColourId,
+                     active ? printWhite : boxFace);
+        b.setColour (juce::TextButton::buttonOnColourId, printWhite);
+        b.setColour (juce::TextButton::textColourOffId,
+                     active ? juce::Colour (0xff0a0a0a) : printMuted);
+        b.setColour (juce::TextButton::textColourOnId,
+                     juce::Colour (0xff0a0a0a));
+        b.repaint();
+    }
+    for (int t = 0; t < DjddSeqProcessor::numTracks; ++t)
+    {
+        const juce::String id (DjddSeqProcessor::trackId (t));
         const bool rev = paramValue ((id + "Rev").toRawUTF8()) > 0.5f;
-        revButton.setButtonText (rev ? "ON" : "OFF");
-        revButton.setColour (juce::TextButton::buttonColourId,
-                             rev ? printWhite : boxFace);
-        revButton.setColour (juce::TextButton::textColourOffId,
-                             rev ? juce::Colour (0xff0a0a0a) : printMuted);
+        auto& revB = revButtons[(size_t) t];
+        revB.setButtonText (rev ? "ON" : "OFF");
+        revB.setColour (juce::TextButton::buttonColourId,
+                        rev ? printWhite : boxFace);
+        revB.setColour (juce::TextButton::textColourOffId,
+                        rev ? juce::Colour (0xff0a0a0a) : printMuted);
         const int choke = (int) paramValue ((id + "Choke").toRawUTF8());
-        chokeButton.setButtonText (choke == 0 ? "-" : juce::String (choke));
+        chokeButtons[(size_t) t].setButtonText (choke == 0 ? "-"
+                                                           : juce::String (choke));
     }
 }
 
@@ -862,12 +1032,28 @@ void DjddSeqEditor::refreshTick()
 {
     const int step = proc.currentStep();
     const int pattern = proc.playingPattern();
-    if (step != lastStepShown || pattern != lastPatternShown
-        || proc.currentPatternName() != lastPatternName)
+    const bool playing = proc.sequencerPlaying();
+    const bool patternChanged = pattern != lastPatternShown
+                             || playing != lastPlayingShown
+                             || proc.currentPatternName() != lastPatternName;
+    // Loaded-sample dots / waveforms update live on load or clear,
+    // however the sample changed (drop, browse, menu, state recall).
+    juce::String sampleKey;
+    for (int t = 0; t < DjddSeqProcessor::numTracks; ++t)
+        sampleKey += (proc.hasSample (t) ? "1" : "0")
+                   + proc.sampleDisplayName (t) + ";";
+    const bool samplesChanged = sampleKey != lastSampleKey;
+    if (samplesChanged)
+        lastSampleKey = sampleKey;
+    if (patternChanged || samplesChanged
+        || (currentTab == 0 && step != lastStepShown))
     {
         lastStepShown = step;
         lastPatternShown = pattern;
+        lastPlayingShown = playing;
         lastPatternName = proc.currentPatternName();
+        if (patternChanged)
+            refreshButtons(); // red playing-pattern button
         repaint();
     }
     else
@@ -892,7 +1078,7 @@ void DjddSeqEditor::mouseDown (const juce::MouseEvent& e)
         return;
     }
     int track = -1, step = -1;
-    if (cellAt (pos, track, step))
+    if (currentTab == 0 && cellAt (pos, track, step))
     {
         if (e.mods.isPopupMenu())
         {
@@ -911,7 +1097,9 @@ void DjddSeqEditor::mouseDown (const juce::MouseEvent& e)
         return;
     }
     const int t = trackAtY (pos.y);
-    if (t >= 0 && nameBounds (t).contains (pos))
+    if (t >= 0 && (nameBounds (t).contains (pos)
+                   || (currentTab == 1
+                       && waveformBounds[(size_t) t].contains (pos))))
     {
         if (e.mods.isPopupMenu())
             showTrackMenu (t);
@@ -970,7 +1158,9 @@ void DjddSeqEditor::mouseDoubleClick (const juce::MouseEvent& e)
             repaint();
         }
     const int t = trackAtY (pos.y);
-    if (t >= 0 && nameBounds (t).contains (pos))
+    if (t >= 0 && (nameBounds (t).contains (pos)
+                   || (currentTab == 1
+                       && waveformBounds[(size_t) t].contains (pos))))
         proc.previewTrack (t);
 }
 
@@ -989,7 +1179,7 @@ void DjddSeqEditor::filesDropped (const juce::StringArray& files, int x, int y)
     juce::ignoreUnused (x);
     int t = trackAtY (y);
     if (t < 0)
-        t = expandedTrack >= 0 ? expandedTrack : 0;
+        t = 0;
     // Multiple files fill consecutive tracks from the drop row.
     for (const auto& f : files)
     {

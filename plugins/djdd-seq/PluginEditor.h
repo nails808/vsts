@@ -6,20 +6,25 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <vector>
 
-// DJDD-SEQ editor: monochromatic Berlin-techno panel per the approved
-// v5 mockup -- equal margins, even spacing, square steps, red
-// current-step column, white accent steps with a black dot, grey
-// normal steps, track parameters hidden until the down-arrow right
-// of M/S expands the chain panel under that track's row, shared
-// footer (Licenced | DJDD-SEQ | DJDD) and Acid Flyer splash.
+// DJDD-SEQ editor: monochromatic Berlin-techno panel, two tabs with
+// the tab menu at the very bottom-left (above the shared footer
+// Licenced | DJDD-SEQ | DJDD). Tab 1 SEQUENCER: all 10 tracks +
+// step sequencer only (track name, M/S, square steps, red current-
+// step column, red button for the pattern currently playing).
+// Tab 2 TRACKS: every track's sample waveform (drag a sample file
+// onto it, or click to browse) plus that track's full parameter /
+// effects chain in chain order Playback -> Sample -> Destroy -> FX
+// -> Compressor -> Level, all 10 tracks editable at once, no red
+// playhead. Header (transport, BPM, swing/master, length/resolution,
+// factory patterns) and the pattern/chain row stay common to both
+// tabs. Acid Flyer splash via the shared base.
 
 namespace djdd_seq_editor
 {
 
-/** Rotary knob with uppercase label and value readout, monochrome.
-    The bound parameter can be swapped (expanded-track knobs follow
-    the expanded track). */
+/** Rotary knob with uppercase label and value readout, monochrome. */
 class SeqKnob final : public juce::Component
 {
 public:
@@ -85,8 +90,8 @@ private:
 
     void refreshTick();
     void refreshButtons();
-    void layoutExpandedPanel();
-    void setExpandedTrack (int track);
+    void layoutTrackChains();
+    void setTab (int tab);
     void setParam (const char* id, float value);
     float paramValue (const char* id) const;
 
@@ -95,6 +100,18 @@ private:
     juce::Rectangle<int> nameBounds (int track) const;
     int trackAtY (int y) const;
     bool cellAt (juce::Point<int> pos, int& track, int& step) const;
+
+    // Tab 2 waveform peaks, cached per track and rebuilt when the
+    // loaded sample (path + name) changes.
+    struct WaveCache
+    {
+        juce::String key;
+        std::vector<float> mins, maxs;
+        double lengthSeconds = 0.0;
+        bool hasSample = false;
+    };
+    const WaveCache& waveformFor (int track);
+    void paintWaveform (juce::Graphics& g, int track);
 
     void showPatternsMenu (bool management);
     void showTrackMenu (int track);
@@ -110,7 +127,7 @@ private:
 
     djdd_seq_editor::MonoLookAndFeel monoLookAndFeel;
     DjddSeqProcessor& proc;
-    int expandedTrack = 0; // mockup: Kick expanded
+    int currentTab = 0; // 0 = SEQUENCER, 1 = TRACKS
 
     djdd_seq_editor::SeqKnob swingKnob, masterKnob;
     juce::ComboBox lengthBox, resolutionBox;
@@ -122,20 +139,27 @@ private:
     juce::Slider densitySlider, humanizeSlider;
     std::unique_ptr<juce::SliderParameterAttachment> densityAttachment, humanizeAttachment;
 
-    std::array<juce::TextButton, DjddSeqProcessor::numTracks> muteButtons, soloButtons, expandButtons;
+    std::array<juce::TextButton, 2> tabButtons;
+    std::array<juce::TextButton, DjddSeqProcessor::numTracks> muteButtons, soloButtons;
     std::array<std::unique_ptr<juce::ButtonParameterAttachment>, DjddSeqProcessor::numTracks>
         muteAttachments, soloAttachments;
 
-    // Expanded-track chain panel (rebound per track).
-    juce::TextButton revButton { "OFF" }, chokeButton { "-" };
-    std::array<std::unique_ptr<djdd_seq_editor::SeqKnob>, 15> chainKnobs;
+    // Tab 2: every track's full chain, bound once per track.
+    // 17 cells per track: Playback(Rev, Choke) Sample(3) Destroy(3)
+    // FX(3) Compressor(4) Level(2).
+    std::array<juce::TextButton, DjddSeqProcessor::numTracks> revButtons, chokeButtons;
+    std::array<std::array<std::unique_ptr<djdd_seq_editor::SeqKnob>, 15>,
+               DjddSeqProcessor::numTracks> chainKnobs;
+    std::array<WaveCache, DjddSeqProcessor::numTracks> waveCaches;
 
     std::unique_ptr<juce::FileChooser> chooser;
 
     juce::Rectangle<int> headerBounds, patternRowBounds, numbersBounds;
-    juce::Rectangle<int> bpmBounds, patternsBounds, expandedBounds;
+    juce::Rectangle<int> bpmBounds, patternsBounds, tabBarBounds;
     std::array<juce::Rectangle<int>, DjddSeqProcessor::numTracks> rowBounds;
+    std::array<juce::Rectangle<int>, DjddSeqProcessor::numTracks> waveformBounds;
     int stepsX = 0, stepSize = 48, stepGap = 6;
+    int chainX = 0, chainCellW = 50; // Tab 2 chain columns
 
     bool draggingSteps = false;
     int dragValue = 0;
@@ -143,7 +167,8 @@ private:
     bool draggingBpm = false;
     float bpmDragStart = 128.0f;
     int lastStepShown = -2, lastPatternShown = -1;
-    juce::String lastPatternName, lastChainText;
+    bool lastPlayingShown = false;
+    juce::String lastPatternName, lastChainText, lastSampleKey;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DjddSeqEditor)
 };
