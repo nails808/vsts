@@ -65,7 +65,7 @@ DjddRe2Processor::ParameterLayout DjddRe2Processor::createLayout()
 
 DjddRe2Processor::DjddRe2Processor()
     : DjddProcessor (DjddProcessor::stereoBuses(), createLayout(),
-                     "eXcLOqXRW-kQONVjz7j35A==", "RE-2", "DJDD-DEMO-RE2-3X8R")
+                     "4FX3noPbKqdshQzzJ6Ulew==", "RE-2", "DJDD-DEMO-RE2-3X8R")
 {
 }
 
