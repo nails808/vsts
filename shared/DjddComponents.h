@@ -26,6 +26,7 @@ public:
     void paint (juce::Graphics& g) override;
     void resized() override;
 
+
     juce::Slider slider;
 
 private:
@@ -106,6 +107,14 @@ public:
 
     void paint (juce::Graphics& g) override;
     void resized() override;
+
+    /** Every DJDD editor renders at 60% of its design size (Bobby,
+        21 Dec 2026): the host scale is multiplied by 0.6, so layout,
+        aspect ratio and resize limits stay in design coordinates while
+        the window the host/standalone shows is 60% in each dimension.
+        Resizing still works — it just operates on the scaled window. */
+    static constexpr float uiScale = 0.6f;
+    void setScaleFactor (float newScale) override;
 
 protected:
     /** The area above the footer for plugin controls. */
