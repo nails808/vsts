@@ -123,6 +123,8 @@ private:
         float ampEnv = 0.0f;
         float filterEnv = 0.0f;
         float accentEnv = 0.0f;    // decaying accent emphasis
+        float accentLatch = 0.0f;  // accent strength latched at trigger
+                                   // (forces fixed MEG/VCA decay times)
         float accentMemory = 0.0f; // slow bloom across repeated accents
         float ladder[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         float feedbackHp = 0.0f;   // resonance-path high-pass state
@@ -133,7 +135,7 @@ private:
         {
             phase = 0.0;
             gateOn = attacking = false;
-            ampEnv = filterEnv = accentEnv = accentMemory = 0.0f;
+            ampEnv = filterEnv = accentEnv = accentLatch = accentMemory = 0.0f;
             for (auto& s : ladder) s = 0.0f;
             feedbackHp = 0.0f;
             ladderOut = 0.0f;

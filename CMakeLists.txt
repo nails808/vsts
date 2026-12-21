@@ -36,11 +36,17 @@ FetchContent_MakeAvailable(JUCE)
 #==============================================================================
 # djdd_add_plugin(<slug> <TargetName> "<Product Name>" <PLUGIN_CODE> [options])
 #
-# Creates a VST3 + AU + Standalone plugin from plugins/<slug>/*.cpp plus
+# Creates a VST3 + AU plugin from plugins/<slug>/*.cpp plus
 # the shared framework in shared/. The plugin directory must provide
 # createPluginFilter() in one of its .cpp files.
 #
-# Options (used by noise, which is not part of the FX suite):
+# Options:
+#   STANDALONE             also build the Standalone app, with the icon at
+#                          assets/icons/<slug>-{1024,256}.png (ICON_BIG /
+#                          ICON_SMALL; JUCE generates .icns / .ico). Only
+#                          DJDD-303/808/909/SEQ get this (Bobby, 21 Dec
+#                          2026) — every other plugin, noise included, is
+#                          VST3 + AU only.
 #   SYNTH                  instrument: IS_SYNTH + NEEDS_MIDI_INPUT TRUE
 #   VERSION <x.y.z>        plugin version (default 1.0.0)
 #   BUNDLE_ID <id>         bundle identifier (default online.djdd.<slug>)
@@ -49,7 +55,7 @@ FetchContent_MakeAvailable(JUCE)
 #   DEFS <def>...          extra compile definitions
 function(djdd_add_plugin slug target_name product_name plugin_code)
     cmake_parse_arguments(PARSE_ARGV 4 ARG
-        "KEYBOARD_FOCUS;NO_SHARED;SYNTH" "VERSION;BUNDLE_ID" "DEFS")
+        "KEYBOARD_FOCUS;NO_SHARED;SYNTH;STANDALONE" "VERSION;BUNDLE_ID" "DEFS")
     if(NOT ARG_VERSION)
         set(ARG_VERSION 1.0.0)
     endif()
@@ -69,13 +75,24 @@ function(djdd_add_plugin slug target_name product_name plugin_code)
         set(needs_midi_input FALSE)
     endif()
 
+    if(ARG_STANDALONE)
+        set(plugin_formats VST3 AU Standalone)
+        set(plugin_icons
+            ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/${slug}-1024.png"
+            ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/${slug}-256.png")
+    else()
+        set(plugin_formats VST3 AU)
+        set(plugin_icons)
+    endif()
+
     juce_add_plugin(${target_name}
         VERSION ${ARG_VERSION}
         COMPANY_NAME "DJDD"
         BUNDLE_ID "${ARG_BUNDLE_ID}"
         PLUGIN_MANUFACTURER_CODE Djdd
         PLUGIN_CODE ${plugin_code}
-        FORMATS VST3 AU Standalone
+        FORMATS ${plugin_formats}
+        ${plugin_icons}
         PRODUCT_NAME "${product_name}"
         IS_SYNTH ${is_synth}
         NEEDS_MIDI_INPUT ${needs_midi_input}
@@ -145,10 +162,10 @@ djdd_add_plugin(urei-1620      DjddUrei1620      "UREI 1620"          DjU1)
 djdd_add_plugin(dd-8           DjddDd8           "DD-8"               DjD8)
 djdd_add_plugin(rv-6           DjddRv6           "RV-6"               DjR6)
 djdd_add_plugin(re-2           DjddRe2           "RE-2"               DjR2)
-djdd_add_plugin(djdd-303       Djdd303           "DJDD-303"           Dj33 SYNTH KEYBOARD_FOCUS)
-djdd_add_plugin(djdd-808       Djdd808           "DJDD-808"           Dj88 SYNTH KEYBOARD_FOCUS)
-djdd_add_plugin(djdd-909       Djdd909           "DJDD-909"           Dj99 SYNTH KEYBOARD_FOCUS)
-djdd_add_plugin(djdd-seq       DjddSeq           "DJDD-SEQ"           DjSQ SYNTH KEYBOARD_FOCUS DEFS JUCE_USE_MP3AUDIOFORMAT=1)
+djdd_add_plugin(djdd-303       Djdd303           "DJDD-303"           Dj33 SYNTH STANDALONE KEYBOARD_FOCUS)
+djdd_add_plugin(djdd-808       Djdd808           "DJDD-808"           Dj88 SYNTH STANDALONE KEYBOARD_FOCUS)
+djdd_add_plugin(djdd-909       Djdd909           "DJDD-909"           Dj99 SYNTH STANDALONE KEYBOARD_FOCUS)
+djdd_add_plugin(djdd-seq       DjddSeq           "DJDD-SEQ"           DjSQ SYNTH STANDALONE KEYBOARD_FOCUS DEFS JUCE_USE_MP3AUDIOFORMAT=1)
 
 #==============================================================================
 # noise — sample-browser plugin for the noise desktop app. NOT part of the

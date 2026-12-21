@@ -61,7 +61,8 @@ struct TptSvf
 
 // Minimal polyphase windowed-sinc oversampler (no juce_dsp
 // dependency). Buffers are allocated in prepare(); process() does
-// no allocation. Latency is ~tapsPerPhase/2 input samples.
+// no allocation. Group delay is 15 input samples (measured
+// from the impulse response), reported via setLatencySamples.
 struct Oversampler
 {
     static constexpr int tapsPerPhase = 16;

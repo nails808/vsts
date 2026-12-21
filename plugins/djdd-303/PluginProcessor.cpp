@@ -47,14 +47,18 @@ float softCeiling (float x)
 // Knob tapers. Roland does not publish tapers/curves for the 303
 // panel; these are voiced so the useful acid range sits around the
 // middle of each knob (see docs/fidelity-djdd-303.md).
-float cutoffHzForKnob (float u) // 0..1 -> ~70 Hz .. ~9 kHz, exponential
+// Measured stock knob travel (Open303 calibrations): cutoff
+// ~302 Hz .. ~2394 Hz before envelope modulation. Taper between the
+// endpoints is not published; exponential is the voiced choice.
+float cutoffHzForKnob (float u)
 {
-    return 70.0f * std::pow (9000.0f / 70.0f, std::pow (clamp01 (u), 1.15f));
+    return 302.0f * std::pow (2394.0f / 302.0f, clamp01 (u));
 }
 
-float decaySecondsForKnob (float u) // 0..1 -> 30 ms .. 2.5 s
+// Main (filter) envelope decay: ~200 ms .. ~2 s, exponential.
+float decaySecondsForKnob (float u)
 {
-    return 0.03f * std::pow (2.5f / 0.03f, clamp01 (u));
+    return 0.20f * std::pow (10.0f, clamp01 (u));
 }
 } // namespace
 
@@ -102,12 +106,12 @@ DjddProcessor::ParameterLayout Djdd303Processor::createParameterLayout()
 
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "tuning", 1 }, "Tuning",
-        juce::NormalisableRange<float> (-12.0f, 12.0f, 0.01f), 0.0f,
+        juce::NormalisableRange<float> (-7.0f, 7.0f, 0.01f), 0.0f, // service spec: approx. +/-700 cents
         juce::AudioParameterFloatAttributes().withLabel ("st")));
     layout.add (pct ("cutoff",    "Cutoff",    62.0f));
     layout.add (pct ("resonance", "Resonance", 72.0f));
     layout.add (pct ("envMod",    "Env Mod",   58.0f));
-    layout.add (pct ("decay",     "Decay",     42.0f));
+    layout.add (pct ("decay",     "Decay",     20.0f));
     layout.add (pct ("accent",    "Accent",    70.0f));
     layout.add (pct ("volume",    "Volume",    78.0f));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
@@ -119,7 +123,7 @@ DjddProcessor::ParameterLayout Djdd303Processor::createParameterLayout()
         juce::ParameterID { "play", 1 }, "Play (internal)", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "bpm", 1 }, "Tempo",
-        juce::NormalisableRange<float> (60.0f, 200.0f, 0.1f), 132.0f,
+        juce::NormalisableRange<float> (40.0f, 300.0f, 0.1f), 132.0f, // hardware tempo range
         juce::AudioParameterFloatAttributes().withLabel ("BPM")));
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "swing", 1 }, "Swing",
@@ -346,6 +350,7 @@ void Djdd303Processor::noteOn (int midiNote, float accent01, bool slide)
         // the accent pulse, as on the hardware.
         if (accent01 > 0.0f)
         {
+            voice.accentLatch = juce::jmax (voice.accentLatch, accent01);
             voice.accentEnv = juce::jmax (voice.accentEnv, accent01);
             voice.accentMemory = juce::jmin (1.5f, voice.accentMemory + accent01 * 0.6f);
             voice.filterEnv = juce::jmax (voice.filterEnv, accent01 * 0.85f);
@@ -358,6 +363,7 @@ void Djdd303Processor::noteOn (int midiNote, float accent01, bool slide)
     voice.attacking = true;
     voice.filterEnv = 1.0f;
     voice.accentEnv = accent01;
+    voice.accentLatch = accent01;
     if (accent01 > 0.0f)
         voice.accentMemory = juce::jmin (1.5f, voice.accentMemory + accent01 * 0.6f);
 }
@@ -396,10 +402,10 @@ float Djdd303Processor::renderSample (const RenderParams& rp)
 {
     const double sr = currentSampleRate > 0.0 ? currentSampleRate : 48000.0;
 
-    // Pitch glide: fixed-time RC slide (~60 ms to settle), the 303
-    // way -- the same time whatever the interval. tau 20 ms puts
-    // ~95% of the travel inside 60 ms.
-    const float glideCoeff = tauCoeff (0.020, sr);
+    // Pitch glide: fixed-time RC slide, tau ~60 ms (the stock
+    // slide circuit's time constant), the same whatever the
+    // interval -- wide slides sweep, narrow ones barely move.
+    const float glideCoeff = tauCoeff (0.060, sr);
     voice.currentNote += (voice.targetNote - voice.currentNote) * glideCoeff;
     if (std::abs (voice.targetNote - voice.currentNote) < 0.001f)
         voice.currentNote = voice.targetNote;
@@ -432,44 +438,62 @@ float Djdd303Processor::renderSample (const RenderParams& rp)
     if (phase >= 1.0) phase -= std::floor (phase);
     voice.phase = phase;
 
-    // Envelopes. Filter env: fast attack (set to 1 on trigger),
-    // exponential decay; accents decay faster, as on the hardware.
+    // Envelopes. Filter (main) env: fast attack (set to 1 on
+    // trigger), exponential decay from the DECAY knob -- except on
+    // accented notes, where the hardware shorts the decay to its
+    // fixed shortest time (~200 ms) whatever the knob says. The
+    // accent strength latched at the trigger (voice.accentLatch)
+    // blends the decay time in the log domain, so a full sequencer
+    // accent is exactly the fixed time and a soft MIDI accent is
+    // part-way there. Decay times here are to ~5% (tau = time/3).
     const float accent01 = rp.accent01;
     const float accentAmount = voice.accentEnv * accent01;
-    const double filterTau = juce::jmax (0.008, (double) rp.decaySeconds / 3.0)
-                             * (1.0 - 0.55 * (double) accentAmount);
+    const double effectiveDecay = std::exp (
+        std::log ((double) rp.decaySeconds)
+        + (std::log (0.20) - std::log ((double) rp.decaySeconds))
+              * (double) clamp01 (voice.accentLatch));
+    const double filterTau = juce::jmax (0.008, effectiveDecay / 3.0);
     voice.filterEnv *= (float) std::exp (-1.0 / (filterTau * sr));
     voice.accentEnv *= (float) std::exp (-1.0 / (0.12 * sr));
-    voice.accentMemory *= (float) std::exp (-1.0 / (0.25 * sr));
+    voice.accentMemory *= (float) std::exp (-1.0 / (0.15 * sr));
 
-    // Amp env: 2 ms attack to peak, decay to a sustain floor while
-    // the gate is held (so long gates / held MIDI notes sing), fast
-    // release on gate off. Decay knob shapes the fall to sustain.
+    // Amp (VCA) env: fixed on the hardware, no knob and no
+    // sustain -- ~3 ms attack, ~1.23 s decay chopped at gate-off
+    // with a near-instant release; accented notes decay in
+    // ~200 ms and release in ~50 ms. A held MIDI note therefore
+    // fades out under the finger, as a held 303 gate does.
     if (voice.gateOn)
     {
         if (voice.attacking)
         {
-            voice.ampEnv += (1.0f - voice.ampEnv) * tauCoeff (0.002, sr);
+            voice.ampEnv += (1.0f - voice.ampEnv) * tauCoeff (0.003, sr);
             if (voice.ampEnv > 0.99f)
                 voice.attacking = false;
         }
         else
         {
-            const float sustain = 0.52f;
-            const double ampTau = juce::jmax (0.02, (double) rp.decaySeconds * 0.45);
-            voice.ampEnv += (sustain - voice.ampEnv) * tauCoeff (ampTau, sr);
+            const double ampDecay = std::exp (
+                std::log (1.23)
+                + (std::log (0.20) - std::log (1.23))
+                      * (double) clamp01 (voice.accentLatch));
+            voice.ampEnv *= (float) std::exp (-3.0 / (ampDecay * sr));
         }
     }
     else
     {
-        voice.ampEnv += (0.0f - voice.ampEnv) * tauCoeff (0.025, sr);
+        const double releaseTau = 0.002
+            + 0.048 * (double) clamp01 (voice.accentLatch);
+        voice.ampEnv += (0.0f - voice.ampEnv) * tauCoeff (releaseTau, sr);
         if (voice.ampEnv < 0.0001f)
             voice.ampEnv = 0.0f;
     }
 
     // Cutoff: knob + env mod (octaves) + accent emphasis + the slow
     // accent-memory bloom + mod wheel.
-    const float envOctaves = voice.filterEnv * rp.envMod01 * 4.2f
+    // ENV MOD cannot reach zero on the hardware; a small floor
+    // of envelope sweep remains with the knob fully down.
+    const float envMod01 = 0.12f + 0.88f * rp.envMod01;
+    const float envOctaves = voice.filterEnv * envMod01 * 4.2f
                              * (1.0f + accentAmount * 0.9f);
     const float accentOctaves = accentAmount * 0.7f
                                 + voice.accentMemory * accent01 * 0.55f;
@@ -535,7 +559,7 @@ void Djdd303Processor::processAudio (juce::AudioBuffer<float>& buffer,
     bool hostPlaying = false;
     bool hostHasPpq = false;
     double hostPpq = 0.0;
-    double bpm = juce::jlimit (60.0, 200.0, (double) pBpm->load());
+    double bpm = juce::jlimit (40.0, 300.0, (double) pBpm->load());
     if (auto* playHead = getPlayHead())
     {
         if (auto position = playHead->getPosition())

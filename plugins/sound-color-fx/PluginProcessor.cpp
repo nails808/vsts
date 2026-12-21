@@ -3,6 +3,18 @@
 
 using namespace djdd::dsp;
 
+namespace
+{
+// QoL safety ceiling only: transparent at/below unity (centre/off
+// dry passes bit-transparent), asymptotes to +/-1.5 above it.
+float softCeiling (float x)
+{
+    const float a = std::abs (x);
+    if (a <= 1.0f) return x;
+    return std::copysign (1.0f + 0.5f * std::tanh ((a - 1.0f) / 0.5f), x);
+}
+} // namespace
+
 DjddSoundColorFxProcessor::ParameterLayout DjddSoundColorFxProcessor::createParameterLayout()
 {
     using namespace juce;
@@ -112,7 +124,11 @@ void DjddSoundColorFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, 
         float in[2] = { data[0][n], data[juce::jmin (1, numChannels - 1)][n] };
         float out[2] = { in[0], in[1] };
 
-        if (depth >= 0.0005f)
+        // The effect path always runs, even at centre: centre is off
+        // (output = dry, wet gains and Space/Dub feeds are gated by
+        // engage/depth below), but reverb/echo tails decay in the
+        // background instead of freezing and resurrecting stale audio
+        // when the knob is turned again.
         {
             // Engage fade so crossing centre never clicks.
             const float engage = smoothstep (0.0f, 0.04f, depth);
@@ -203,7 +219,11 @@ void DjddSoundColorFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, 
                         svf[(size_t) ch].set (postCutoff, 0.7071f);
                         const auto o = svf[(size_t) ch].process (x);
                         x = right ? o.hp : o.lp;
-                        out[ch] = lerpf (in[ch], x, engage * (0.35f + 0.65f * depth));
+                        // Insert law (manual: "outputs a crushed
+                        // version of the original sound"): once
+                        // engaged the whole channel is crushed, no
+                        // uncrushed dry bleed under it.
+                        out[ch] = lerpf (in[ch], x, engage);
                     }
                     break;
                 }
@@ -220,7 +240,9 @@ void DjddSoundColorFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, 
                         // Feed filter: left bandpass (mid), right highpass.
                         svf[(size_t) ch].set (right ? 1800.0f : 900.0f, right ? 0.7071f : 0.9f);
                         const auto fo = svf[(size_t) ch].process (in[ch]);
-                        const float feed = right ? fo.hp : fo.bp * 1.4f;
+                        // Feed gated by engage: centre = off, no new
+                        // input enters the echo; repeats decay out.
+                        const float feed = (right ? fo.hp : fo.bp * 1.4f) * engage;
                         const float tap = echoDelay[(size_t) ch].read (echoSamples);
                         const float damped = echoDamp[(size_t) ch].process (tap);
                         echoDelay[(size_t) ch].write (feed + softClip (damped * fb * 1.2f) / 1.2f);
@@ -231,21 +253,23 @@ void DjddSoundColorFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, 
                 case fxSpace:
                 {
                     // CCW reverb on mid+low, CW on mid+high: feed
-                    // filter selects the range, depth = wet amount,
-                    // dry stays (slight duck only at full depth).
+                    // filter selects the range, depth = wet amount.
+                    // Manual: reverberation is *added to* the
+                    // original sound, so dry stays unducked.
                     float feed[2];
                     for (int ch = 0; ch < 2; ++ch)
                     {
                         svf[(size_t) ch].set (right ? 350.0f : 2800.0f, 0.7071f);
                         const auto fo = svf[(size_t) ch].process (in[ch]);
-                        feed[ch] = right ? fo.hp : fo.lp;
+                        // Feed gated by engage: centre = off, tail
+                        // decays instead of freezing (see above).
+                        feed[ch] = (right ? fo.hp : fo.lp) * engage;
                     }
                     float rl, rr;
                     reverb.process (feed[0], feed[1], rl, rr);
                     const float wetGain = depth * (0.30f + 0.55f * depth) * engage;
-                    const float dryGain = 1.0f - 0.25f * depth * depth;
-                    out[0] = in[0] * dryGain + rl * wetGain;
-                    out[1] = in[1] * dryGain + rr * wetGain;
+                    out[0] = in[0] + rl * wetGain;
+                    out[1] = in[1] + rr * wetGain;
                     break;
                 }
                 default: break;
@@ -253,7 +277,7 @@ void DjddSoundColorFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, 
         }
 
         for (int ch = 0; ch < numChannels; ++ch)
-            data[ch][n] = clampf (out[ch], -1.5f, 1.5f) * outGain;
+            data[ch][n] = softCeiling (out[ch]) * outGain;
     }
 }
 

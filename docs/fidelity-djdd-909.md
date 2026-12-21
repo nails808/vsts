@@ -37,7 +37,12 @@ Roland samples.
 - Hand clap is band-passed noise under the three-burst envelope
   (~10 ms bursts) with a longer tail; rim shot is a short
   metallic ping.
-- Closed hat chokes the open hat.
+- The hats share one channel and cut each other: closed hat
+  chokes open hat, and an open hit takes the channel over from
+  a ringing closed hat.
+- Control ranges follow the hardware: TEMPO 37–290 BPM,
+  shuffle delay at most ~50% of a 16th (the S7 setting), flam
+  interval 20–48 ms in 4 ms steps (the eight flam types).
 - Total Accent is a track of its own: steps on the accent row
   hit every voice harder (and slightly longer), TOTAL ACCENT
   sets how much harder.
@@ -72,9 +77,10 @@ Roland samples.
   toms/CH) + Total Accent; accent raises level and stretches
   decay slightly, approximating the hardware VCA behaviour, but
   there is no per-voice accent track.
-- **Shuffle/flam ranges.** Shuffle is a continuous 0–60% of a
-  16th (hardware: 7 discrete settings); flam interval is a
-  continuous 8–50 ms knob (hardware: 8 discrete intervals).
+- **Shuffle.** Continuous 0–50% of a 16th (hardware: 7 discrete
+  settings up to the same ~50% maximum; the in-between values
+  are the QoL). Flam interval is stepped to the hardware's
+  20–48 ms / 4 ms types.
   Flam grace hits are softer and less accented than the main
   hit. When a pattern contains flams, steps are scheduled one
   flam-interval early so mains stay on the grid; the very first
@@ -97,9 +103,13 @@ Roland samples.
   or nothing.
 - **Host sync**: the sequencer follows DAW transport (PPQ +
   tempo, 16th notes) when the host plays; an internal transport
-  (PLAY, TEMPO 60–200 BPM) runs it standalone or with the DAW
-  stopped.
-- **Per-voice mute/solo**, per-voice level sliders in the grid
+  (PLAY, TEMPO 37–290 BPM) runs it standalone or with the DAW
+  stopped. Host tempo outside the hardware range is still
+  followed.
+- **Per-voice mute/solo** (mute always silences, including a
+  soloed voice and its ringing tail; solo selects among the
+  unmuted — suite-wide law, shared with DJDD-808/SEQ),
+  per-voice level sliders in the grid
   gutter, drag-to-paint step editing, right-click audition,
   randomise and clear.
 - **8 pattern slots (A–H)** with preset house/techno patterns

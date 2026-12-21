@@ -253,3 +253,88 @@ master bass/treble ±10 dB, THD < 0.1 % at +20 dBu).
 - Not verified: anything requiring the actual hardware, a DAW host,
   or listening tests. Q values, tapers and unpublished crossovers
   remain voiced approximations as flagged above.
+
+---
+
+## Signal-law audit addendum — 21 Dec 2026
+
+Re-audit against Bobby's rule (all VSTs mimic hardware 1:1:
+wet/dry/insert behaviour, defaults, ranges/tapers/boost-cut
+limits, kill behaviour, bypass/off states). Ranges, tapers and
+kill depths above were re-checked against the code and stand.
+Three deviations the first audit missed were fixed; two of its
+claims were wrong.
+
+### Fixed
+
+- **model-1 contours were not flat when open.** The claim above
+  ("fully open is flat like the hardware") was wrong: at Q = 0.5
+  the open LPF (22 kHz) alone is −1.6 dB at 10 kHz, −3.7 dB at
+  16 kHz, −5.2 dB at 20 kHz, and the open HPF (12 Hz) −2.7 dB at
+  20 Hz, so the default state was audibly dull and thin. Each
+  contour now blends to dry over the last 10 % of travel towards
+  open; fully open is exactly flat. The blend region is the
+  knob's entry into the band (taper approximation, as before).
+- **model-1 DRIVE 0 was not dry, and xone-fx off was not
+  time-aligned.** Both ran the signal through the oversampler
+  even when clean/off (kernel −0.9 dB at 16 kHz, −3.8 dB at
+  18 kHz at 44.1 kHz; 15-sample group delay, not the ~8 the
+  headers claimed, and unreported to the host). DRIVE now blends
+  against a dry copy delayed 15 samples, so DRIVE 0 is exact dry
+  and engaging it has no latency jump; xone-fx's dry path is
+  delayed the same way, so off is exact dry at the reported
+  latency and the soft-switch crossfade (the hardware switches
+  are soft-switched against clicks) is comb-free. model-1,
+  xone-fx and urei-1620 now report `setLatencySamples(15)`
+  (measured impulse-response group delay). xone-eq and djm-eq
+  are zero-latency.
+- **xone-fx on/off dipped.** Wet gain and type gains faded
+  simultaneously, so switching dipped through
+  (1−t)·dry + t²·filtered. Now one crossfade only: type gains
+  snap when switching on from settled-off, smooth when changing
+  type while on, and freeze while switching off.
+- **urei-1620 centre was not unity.** The warmth stage carried a
+  0.99 factor (−0.09 dB small-signal, −0.53 dB at 0 dBFS) at the
+  LEVEL-75 %/isolator-centre working position, where the ISO-X
+  spec says unity. Small-signal gain is now exactly 1; peak
+  rounding when pushed remains (−0.45 dB at 0 dBFS, voiced).
+
+Default states after the fix: xone-eq centre = exact identity,
+djm-eq centre (EQ curve) = exact identity, xone-fx all-off =
+exact dry, model-1 (DRIVE 0, contours open, Sculpt flat) = exact
+dry — each apart from the safety ceiling below — and urei-1620
+at LEVEL 75 %/bands centred = magnitude-flat unity, phase-rotated
+by the isolator crossover as the hardware unit is.
+
+### Deliberate QoL additions (kept, not hardware)
+
+- Soft safety ceiling above 0.95 in all five (xone-fx: wet path
+  only, so off is untouched at any level). The hardware has
+  +20 dB-plus headroom; this only bites on peaks that would clip
+  the DAW. It does mean centre/default is not identity above
+  −0.45 dBFS in the other four.
+- xone-fx: no separate ON switch / channel assign / LFO —
+  toggling a type is the on switch (hardware power-up state is
+  LPF selected, filter off, i.e. dry; the plugin default is the
+  same audible state). No FREQ/RES reset on toggle (automation).
+- djm-eq EQ CURVE switch crossfades ~20 ms between the EQ and
+  ISO paths (comb dip mid-switch at crossover frequencies);
+  hardware switching behaviour is unpublished. Default curve EQ;
+  hardware power-up curve unverified.
+- urei-1620 LEVEL pushes +6 dB past unity (hardware fader only
+  attenuates; emulates running the channel hot). ISO-X 4-band
+  mode not modelled.
+- Knobs are percentages, not hardware dB/rotation markings;
+  parameter smoothing (15–30 ms) on all controls.
+- Oversampler HF roll-off applies whenever model-1 DRIVE or
+  xone-fx is engaged, and always in urei-1620 (anti-aliasing
+  trade-off; analogue hardware is flat past 20 kHz).
+
+### Still unverifiable
+
+Q values, pot tapers, DJM isolator crossovers, model-1 contour
+ranges/slope, xone-fx BPF peak level and resonance compensation,
+drive/warmth saturation spectra — as flagged per plugin above.
+No hardware, DAW-host or listening verification; compile-checked
+syntax-only with each target's real JUCE flags (all five clean,
+21 Dec 2026).

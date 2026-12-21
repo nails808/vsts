@@ -58,6 +58,10 @@ void DjddModel1Processor::prepareAudio (double sampleRate, int /*maxBlockSize*/)
 {
     const double sr = sampleRate > 0.0 ? sampleRate : 48000.0;
     oversampler.prepare (4);
+    // Oversampler group delay, measured from its impulse response;
+    // the dry path is delayed by the same amount (below), so this
+    // is truthful at every DRIVE setting, including DRIVE 0.
+    setLatencySamples (15);
     for (auto& ch : channels)
         ch.reset();
     drivePct.reset (sr, 0.03);
@@ -124,12 +128,27 @@ void DjddModel1Processor::processAudio (juce::AudioBuffer<float>& buffer,
         const float a2 = (1.0f - alpha / a) / a0;
 
         // --- Contour filter cutoffs (log, M4L ranges) ---
-        // Open ends sit outside the audio band (12 Hz / 22 kHz)
-        // so fully-open contours are flat like the hardware;
-        // closed ends 1.5 kHz / 200 Hz as in the M4L (PLAYdifferently
-        // do not publish the channel contour ranges).
-        const float hpHz = 12.0f * std::pow (125.0f, hpfPct.getNextValue() * 0.01f);
-        const float lpHz = 200.0f * std::pow (110.0f, lpfPct.getNextValue() * 0.01f);
+        // Closed ends 1.5 kHz / 200 Hz as in the M4L
+        // (PLAYdifferently do not publish the channel contour
+        // ranges). The open ends (12 Hz / 22 kHz) are NOT flat on
+        // their own: at Q = 0.5 the shoulder is so gradual that
+        // the open LPF alone is -1.6 dB at 10 kHz and -3.7 dB at
+        // 16 kHz, and the open HPF -2.7 dB at 20 Hz, where the
+        // hardware is flat with the contours open. So each
+        // contour blends to dry over the last 10 % of travel
+        // towards open: fully open is exactly flat, and the
+        // blend region is the knob's gentle entry into the band.
+        const float hpPct = hpfPct.getNextValue();
+        const float lpPct = lpfPct.getNextValue();
+        const float hpHz = 12.0f * std::pow (125.0f, hpPct * 0.01f);
+        const float lpHz = 200.0f * std::pow (110.0f, lpPct * 0.01f);
+        auto smoothstep01 = [] (float t)
+        {
+            t = juce::jlimit (0.0f, 1.0f, t);
+            return t * t * (3.0f - 2.0f * t);
+        };
+        const float hpBlend = smoothstep01 (hpPct / 10.0f);
+        const float lpBlend = smoothstep01 ((100.0f - lpPct) / 10.0f);
         const float gHp = std::tan (juce::MathConstants<float>::pi
                                     * juce::jlimit (5.0f, (float) (sr * 0.49), hpHz)
                                     / (float) sr);
@@ -142,13 +161,24 @@ void DjddModel1Processor::processAudio (juce::AudioBuffer<float>& buffer,
             auto& state = channels[(size_t) ch];
             const float in = buffer.getReadPointer (ch)[n];
 
-            // 1. Drive, 4x oversampled tanh.
-            float x = oversampler.process (ch, in, [&] (float s)
+            // 1. Drive, 4x oversampled tanh. The blend is against
+            // a dry copy delayed by the oversampler's 15-sample
+            // group delay, not against the oversampled clean
+            // signal: DRIVE 0 is therefore exactly dry (no
+            // resampler HF roll-off -- the kernel is -0.9 dB at
+            // 16 kHz / -3.8 dB at 18 kHz at 44.1 kHz) and turning
+            // DRIVE up crossfades without a latency jump. The
+            // oversampler runs every sample so its state is
+            // settled when the blend reaches it.
+            const float dryDelayed = state.dryDelay[(size_t) state.dryPos];
+            state.dryDelay[(size_t) state.dryPos] = in;
+            state.dryPos = (state.dryPos + 1) % 15;
+            const float saturated = oversampler.process (ch, in, [&] (float s)
             {
-                const float saturated = driveMakeup * clipThreshold
-                                        * std::tanh (s / clipThreshold);
-                return (1.0f - satMix) * s + satMix * saturated;
+                return driveMakeup * clipThreshold
+                       * std::tanh (s / clipThreshold);
             });
+            float x = (1.0f - satMix) * dryDelayed + satMix * saturated;
 
             // 2. Sculpt bell.
             const float bell = b0 * x + state.s1;
@@ -156,9 +186,13 @@ void DjddModel1Processor::processAudio (juce::AudioBuffer<float>& buffer,
             state.s2 = b2 * x - a2 * bell;
             x = bell;
 
-            // 3. Contour HPF then LPF.
-            x = state.contourHp.process (x, gHp, contourK).hp;
-            x = state.contourLp.process (x, gLp, contourK).lp;
+            // 3. Contour HPF then LPF, each blended to dry at its
+            // open end (see hpBlend/lpBlend above). Both filters
+            // run every sample so their state is settled.
+            const float hpOut = state.contourHp.process (x, gHp, contourK).hp;
+            x = (1.0f - hpBlend) * x + hpBlend * hpOut;
+            const float lpOut = state.contourLp.process (x, gLp, contourK).lp;
+            x = (1.0f - lpBlend) * x + lpBlend * lpOut;
 
             buffer.getWritePointer (ch)[n] = djdd_model1::softCeiling (x);
         }

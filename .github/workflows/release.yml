@@ -37,6 +37,84 @@ jobs:
       - name: Package .pkg installer and per-plugin zips
         run: packaging/make-pkg.sh build dist
 
+      # Buyer zips must contain ONLY <Product>-Installer.pkg + README.txt
+      # (no bare .vst3/.component/.app), and standalone apps exist only
+      # for DJDD-303/808/909/SEQ — in the suite .pkg (/Applications) and
+      # in those four per-plugin installers, nowhere else.
+      - name: Verify macOS packaging
+        run: |
+          set -euo pipefail
+          payload_list() {
+            local pkg="$1" tmp
+            tmp="$(mktemp -d)"
+            if pkgutil --expand "$pkg" "$tmp/x" >/dev/null 2>&1; then
+              find "$tmp/x" -name Bom -exec lsbom -s {} \; 2>/dev/null || true
+            fi
+            pkgutil --payload-files "$pkg" 2>/dev/null || true
+            rm -rf "$tmp"
+          }
+          standalone_products="DJDD-303 DJDD-808 DJDD-909 DJDD-SEQ"
+
+          echo "== dist =="; find dist -type f | sort
+
+          echo "== suite pkg payload (apps) =="
+          suite_list="$(payload_list dist/DJDD-VSTs-macOS.pkg)"
+          echo "$suite_list" | grep -E 'Plug-Ins/(VST3|Components)/[^/]+\.(vst3|component)$' | sort -u
+          echo "$suite_list" | grep -q 'Library/Audio/Plug-Ins/VST3/' \
+            || { echo 'suite pkg: no VST3 payload' >&2; exit 1; }
+          echo "$suite_list" | grep -q 'Library/Audio/Plug-Ins/Components/' \
+            || { echo 'suite pkg: no AU payload' >&2; exit 1; }
+          if echo "$suite_list" | grep -qi 'noise'; then
+            echo 'noise leaked into suite pkg' >&2; exit 1
+          fi
+          suite_apps="$(echo "$suite_list" | grep -oE 'Applications/[^/]+\.app' | sort -u || true)"
+          echo "$suite_apps"
+          expected_apps="$(for p in $standalone_products; do echo "Applications/$p.app"; done | sort)"
+          [ "$suite_apps" = "$expected_apps" ] \
+            || { echo "suite pkg standalone apps wrong: got [$suite_apps]" >&2; exit 1; }
+
+          expected_zips="$(find build -path '*Release/VST3/*.vst3' -type d | grep -vc 'noise\.vst3')"
+          zip_count=0
+          for zip in dist/macos/*-macOS.zip; do
+            zip_count=$((zip_count + 1))
+            echo "== $zip =="
+            entries="$(unzip -Z1 "$zip")"
+            echo "$entries"
+            [ "$(echo "$entries" | wc -l | tr -d ' ')" = "2" ] \
+              || { echo "$zip: expected exactly installer + README" >&2; exit 1; }
+            echo "$entries" | grep -qE '^[^/]+-Installer\.pkg$' \
+              || { echo "$zip: no <Product>-Installer.pkg" >&2; exit 1; }
+            echo "$entries" | grep -qx 'README.txt' \
+              || { echo "$zip: no README.txt" >&2; exit 1; }
+            if echo "$entries" | grep -qE '\.(vst3|component|app)(/|$)'; then
+              echo "$zip: bare plugin/app bundle in buyer zip" >&2; exit 1
+            fi
+            tmp="$(mktemp -d)"
+            unzip -o -q "$zip" -d "$tmp"
+            pkg="$(find "$tmp" -name '*-Installer.pkg' | head -1)"
+            list="$(payload_list "$pkg")"
+            echo "$list" | grep -qE 'Library/Audio/Plug-Ins/VST3/[^/]+\.vst3' \
+              || { echo "$zip: installer has no VST3 payload" >&2; exit 1; }
+            echo "$list" | grep -qE 'Library/Audio/Plug-Ins/Components/[^/]+\.component' \
+              || { echo "$zip: installer has no AU payload" >&2; exit 1; }
+            base="$(basename "$zip" -macOS.zip)"
+            case " $standalone_products " in
+              *" $base "*)
+                echo "$list" | grep -q "Applications/$base.app/" \
+                  || { echo "$zip: standalone app missing from installer" >&2; exit 1; }
+                ;;
+              *)
+                if echo "$list" | grep -qE '\.app(/|$)'; then
+                  echo "$zip: standalone app in non-standalone product" >&2; exit 1
+                fi
+                ;;
+            esac
+            rm -rf "$tmp"
+          done
+          [ "$zip_count" = "$expected_zips" ] \
+            || { echo "expected $expected_zips per-plugin zips, found $zip_count" >&2; exit 1; }
+          echo "macOS packaging OK: $zip_count per-plugin zips"
+
       # noise ships with the US$29 noise bundle, not the FX suite:
       # make-pkg.sh keeps it out of the .pkg and suite zips, and it is
       # uploaded as its own artefact (excluded from the suite release).
@@ -102,13 +180,20 @@ jobs:
       - name: Build all plugins
         run: cmake --build build --config Release --parallel
 
-      - name: Stage VST3 bundles and per-plugin zips
+      # Stage suite VST3 bundles + the four standalone exes for the Inno
+      # installers. Standalone apps exist ONLY for DJDD-303/808/909/SEQ
+      # (CMake STANDALONE option); any other standalone exe in the build
+      # tree is a stale artefact and is ignored, never packaged.
+      # Per-plugin buyer zips are built in the installer step below and
+      # contain only <Product>-Setup.exe + README.txt (no bare .vst3).
+      - name: Stage VST3 bundles and standalone apps
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $vst3Stage = 'dist/windows/VST3'
-          $zipDir = 'dist/windows-zips'
-          New-Item -ItemType Directory -Force $vst3Stage, $zipDir | Out-Null
+          $standaloneStage = 'dist/windows/Standalone'
+          $standaloneProducts = @('DJDD-303', 'DJDD-808', 'DJDD-909', 'DJDD-SEQ')
+          New-Item -ItemType Directory -Force $vst3Stage, $standaloneStage | Out-Null
 
           $bundles = Get-ChildItem -Path build -Recurse -Directory -Filter '*.vst3' |
             Where-Object { $_.FullName -match '\\Release\\VST3\\' }
@@ -128,22 +213,24 @@ jobs:
               continue
             }
             Copy-Item -Recurse -Force $bundle.FullName (Join-Path $vst3Stage $bundle.Name)
+          }
 
-            $product = [IO.Path]::GetFileNameWithoutExtension($bundle.Name)
-            $zipName = ($product -replace ' ', '-') + '-Windows.zip'
-            $pluginStage = Join-Path $env:RUNNER_TEMP "djdd-zip/$product"
-            New-Item -ItemType Directory -Force $pluginStage | Out-Null
-            Copy-Item -Recurse -Force $bundle.FullName (Join-Path $pluginStage $bundle.Name)
-
-            $standalone = Get-ChildItem -Path build -Recurse -File -Filter "$product.exe" |
-              Where-Object { $_.FullName -match '\\Release\\Standalone\\' } |
-              Select-Object -First 1
-            if ($standalone) {
-              Copy-Item -Force $standalone.FullName (Join-Path $pluginStage $standalone.Name)
+          $standaloneExes = Get-ChildItem -Path build -Recurse -File -Filter '*.exe' |
+            Where-Object { $_.FullName -match '\\Release\\Standalone\\' }
+          foreach ($exe in $standaloneExes) {
+            $product = [IO.Path]::GetFileNameWithoutExtension($exe.Name)
+            if ($standaloneProducts -contains $product) {
+              $dest = Join-Path $standaloneStage $product
+              New-Item -ItemType Directory -Force $dest | Out-Null
+              Copy-Item -Force $exe.FullName (Join-Path $dest $exe.Name)
+              Write-Host "Staged standalone $product"
+            } else {
+              Write-Host "Ignoring standalone exe for $product (standalone is 303/808/909/SEQ only)"
             }
-
-            Compress-Archive -Path "$pluginStage/*" -DestinationPath (Join-Path $zipDir $zipName) -Force
-            Write-Host "Built $zipDir/$zipName"
+          }
+          foreach ($product in $standaloneProducts) {
+            $staged = Join-Path $standaloneStage "$product\$product.exe"
+            if (-not (Test-Path $staged)) { throw "Standalone $product.exe not staged" }
           }
 
       - name: Verify noise windows zip
@@ -173,15 +260,153 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
 
-      - name: Build Windows installer
+      # Suite installer + one Inno installer per plugin. Each per-plugin
+      # zip contains ONLY <Product>-Setup.exe + README.txt; the setup
+      # installs the VST3 to {commoncf64}\VST3\DJDD and, for
+      # DJDD-303/808/909/SEQ only, the standalone exe to
+      # Program Files\DJDD\<Product> with a Start Menu shortcut.
+      - name: Build Windows installers and per-plugin zips
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $standaloneProducts = @('DJDD-303', 'DJDD-808', 'DJDD-909', 'DJDD-SEQ')
           $sourceDir = (Resolve-Path 'dist/windows/VST3').Path
+          $standaloneDir = (Resolve-Path 'dist/windows/Standalone').Path
           $outDir = (New-Item -ItemType Directory -Force 'dist/installer').FullName
-          & $iscc "/DSourceDir=$sourceDir" "/DAppVersion=$env:VERSION" "/O$outDir" installer\djdd.iss
-          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          $zipDir = (New-Item -ItemType Directory -Force 'dist/windows-zips').FullName
+
+          & $iscc "/DSourceDir=$sourceDir" "/DStandaloneDir=$standaloneDir" "/DAppVersion=$env:VERSION" "/O$outDir" installer\djdd.iss
+          if ($LASTEXITCODE -ne 0) { throw "Suite ISCC failed with exit code $LASTEXITCODE" }
+          Write-Host 'Built suite installer'
+
+          foreach ($bundle in (Get-ChildItem -Path $sourceDir -Directory -Filter '*.vst3')) {
+            $product = [IO.Path]::GetFileNameWithoutExtension($bundle.Name)
+            $fileBase = $product -replace ' ', '-'
+            $hasStandalone = $standaloneProducts -contains $product
+
+            $pluginSource = Join-Path $env:RUNNER_TEMP "djdd-plugin-src/$fileBase"
+            $zipStage = Join-Path $env:RUNNER_TEMP "djdd-zip/$fileBase"
+            New-Item -ItemType Directory -Force $pluginSource, $zipStage | Out-Null
+            Copy-Item -Recurse -Force $bundle.FullName (Join-Path $pluginSource $bundle.Name)
+
+            $isccArgs = @(
+              '/DPerPlugin=1',
+              "/DProductName=$product",
+              "/DProductId=$fileBase",
+              "/DSourceDir=$pluginSource",
+              "/DAppVersion=$env:VERSION",
+              "/O$zipStage"
+            )
+            if ($hasStandalone) {
+              $exe = Join-Path $standaloneDir "$product\$product.exe"
+              if (-not (Test-Path $exe)) { throw "Standalone $product.exe missing for per-plugin installer" }
+              $isccArgs += "/DStandaloneExe=$exe"
+            }
+            & $iscc @isccArgs installer\djdd.iss
+            if ($LASTEXITCODE -ne 0) { throw "ISCC failed for $product with exit code $LASTEXITCODE" }
+            if (-not (Test-Path (Join-Path $zipStage "$fileBase-Setup.exe"))) {
+              throw "$fileBase-Setup.exe was not produced"
+            }
+
+            $standaloneTitle = if ($hasStandalone) { ' + standalone app' } else { '' }
+            $slug = ($product.ToLower() -replace ' ', '-') -replace '[^a-z0-9-]', '' 
+            $standaloneInstall = if ($hasStandalone) {
+              "`r`n     $product.exe  ->  C:\Program Files\DJDD\$product\  (Start Menu shortcut under DJDD)"
+            } else { '' }
+            $standaloneStep = if ($hasStandalone) {
+              "`r`n3. The standalone app is in the Start Menu under DJDD > $product -`r`n   open it to play without a DAW."
+            } else { '' }
+            $standaloneActivate = if ($hasStandalone) { ' (or open the standalone app)' } else { '' }
+            $readme = @"
+          $product for Windows (VST3$standaloneTitle)
+          ========================================
+
+          Install
+          -------
+          1. Unzip this download, then double-click $fileBase-Setup.exe
+             and follow the installer. It installs:
+               $product.vst3  ->  C:\Program Files\Common Files\VST3\DJDD\$standaloneInstall
+             Windows will ask for administrator permission - that is normal.
+          2. Rescan plugins in your DAW (or restart it). $product appears in
+             the plugin list under DJDD.$standaloneStep
+
+          Activate your licence
+          ---------------------
+          $product is a paid plugin with no demo mode: it stays silent until
+          activated. Open it in your DAW$standaloneActivate, then paste the
+          licence key from your Gumroad receipt / library page into the
+          activation panel. You only do this once; it stays activated on
+          this computer afterwards, including offline.
+
+          Online manual
+          -------------
+          Full manual for $product: https://vst.djdd.online/$slug
+
+          If Windows blocks the installer (SmartScreen)
+          ---------------------------------------------
+          This installer is not code-signed yet, so Windows SmartScreen may
+          warn that it is from an unknown publisher. Click "More info",
+          then "Run anyway", and continue with the install.
+          "@
+            Set-Content -Path (Join-Path $zipStage 'README.txt') -Value $readme -Encoding ascii
+
+            $zipPath = Join-Path $zipDir "$fileBase-Windows.zip"
+            Compress-Archive -Path "$zipStage/*" -DestinationPath $zipPath -Force
+            Write-Host "Built $zipPath"
+          }
+
+      # Buyer zips must contain ONLY <Product>-Setup.exe + README.txt
+      # (no bare .vst3), and standalone exes are staged/packaged only
+      # for DJDD-303/808/909/SEQ (asserted again here; the installer
+      # step above only passes /DStandaloneExe for those four).
+      - name: Verify Windows packaging
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $standaloneProducts = @('DJDD-303', 'DJDD-808', 'DJDD-909', 'DJDD-SEQ')
+
+          Write-Host '== dist/installer =='
+          Get-ChildItem dist/installer | ForEach-Object { Write-Host $_.Name }
+          if (-not (Test-Path 'dist/installer/DJDD-VSTs-Windows-Setup.exe')) {
+            throw 'Suite installer missing'
+          }
+          if (Test-Path 'dist/windows/VST3/noise.vst3') { throw 'noise leaked into suite staging' }
+
+          Write-Host '== staged standalone apps =='
+          $staged = Get-ChildItem -Path 'dist/windows/Standalone' -Recurse -File -Filter '*.exe'
+          $staged | ForEach-Object { Write-Host $_.FullName }
+          $stagedNames = @($staged | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_.Name) } | Sort-Object)
+          if (($stagedNames -join ',') -ne (($standaloneProducts | Sort-Object) -join ',')) {
+            throw "Standalone staging wrong: $($stagedNames -join ',')"
+          }
+
+          $expectedZips = (Get-ChildItem -Path 'dist/windows/VST3' -Directory -Filter '*.vst3').Count
+          $zips = Get-ChildItem -Path 'dist/windows-zips' -File -Filter '*-Windows.zip'
+          if ($zips.Count -ne $expectedZips) {
+            throw "Expected $expectedZips per-plugin zips, found $($zips.Count)"
+          }
+          foreach ($zipFile in $zips) {
+            Write-Host "== $($zipFile.Name) =="
+            $zip = [IO.Compression.ZipFile]::OpenRead($zipFile.FullName)
+            try {
+              $names = @($zip.Entries | ForEach-Object { $_.FullName })
+              $names | ForEach-Object { Write-Host $_ }
+              if ($names.Count -ne 2) { throw "$($zipFile.Name): expected exactly installer + README" }
+              if (-not ($names | Where-Object { $_ -match '^[^/\\]+-Setup\.exe$' })) {
+                throw "$($zipFile.Name): no <Product>-Setup.exe"
+              }
+              if ($names -notcontains 'README.txt') { throw "$($zipFile.Name): no README.txt" }
+              if ($names | Where-Object { $_ -match '\.(vst3|component|app)([/\\]|$)' }) {
+                throw "$($zipFile.Name): bare plugin/app bundle in buyer zip"
+              }
+              if ($names -match 'noise') { throw "$($zipFile.Name): noise leaked into suite zip" }
+            } finally {
+              $zip.Dispose()
+            }
+          }
+          Write-Host "Windows packaging OK: $($zips.Count) per-plugin zips"
 
       - name: Upload Windows artefacts
         uses: actions/upload-artifact@v4
@@ -227,24 +452,30 @@ jobs:
           cat > release-notes.md <<'NOTES'
           ## DJDD VST suite
 
-          Eleven DJ-hardware-inspired effects as VST3 (macOS + Windows),
-          AU (macOS) and Standalone apps.
+          Fifteen DJ-hardware-inspired effects and instruments as VST3
+          (macOS + Windows) and AU (macOS). DJDD-303, DJDD-808,
+          DJDD-909 and DJDD-SEQ also include a standalone app; the
+          other plugins are plugin-only.
 
           ### Install
           - **macOS:** run `DJDD-VSTs-macOS.pkg` (VST3 to
             `/Library/Audio/Plug-Ins/VST3`, AU to
-            `/Library/Audio/Plug-Ins/Components`), then rescan plugins
-            in your DAW.
+            `/Library/Audio/Plug-Ins/Components`, standalone apps to
+            `/Applications`), then rescan plugins in your DAW.
           - **Windows:** run `DJDD-VSTs-Windows-Setup.exe` (VST3 to
-            `C:\Program Files\Common Files\VST3\DJDD`), then rescan.
-          - Per-plugin zips are attached if you only want one effect.
+            `C:\Program Files\Common Files\VST3\DJDD`, standalone apps
+            to `C:\Program Files\DJDD` with Start Menu shortcuts),
+            then rescan.
+          - Per-plugin zips are attached if you only want one plugin:
+            unzip and run the installer inside (`<Product>-Installer.pkg`
+            on macOS, `<Product>-Setup.exe` on Windows); the included
+            README.txt walks through install and activation.
 
-          ### Demo mode
-          Every plugin runs in demo mode until activated: audio processes
-          normally, with a soft 0.5 second noise burst every 20 seconds.
-          Enter your Gumroad licence key (or a demo serial) in the
-          activation panel to remove the bursts. "Continue demo" closes
-          the panel and keeps demo mode running.
+          ### Licensing (paid only, no demo mode)
+          Every plugin is a paid plugin with no demo mode: it stays
+          silent until activated. Paste the licence key from your
+          Gumroad receipt into the activation panel to activate; it
+          then stays activated on that computer, including offline.
 
           ### Unsigned builds - Gatekeeper / SmartScreen
           These installers are **not code-signed or notarised yet**.

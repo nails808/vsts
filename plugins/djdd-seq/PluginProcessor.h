@@ -170,6 +170,9 @@ private:
         int crushCounter = 0;
         float compEnv = 0.0f;
         float compGain = 1.0f;
+        bool choking = false;      // choke-group fade in progress
+        float chokeGain = 1.0f;
+        bool bypassMuteSolo = false; // editor preview
     };
     std::array<Voice, numTracks> voices;
 

@@ -12,6 +12,16 @@ namespace
     // NOTE: indices >= 1/1 shift vs earlier builds.
     constexpr float beatValues[10] = { 1.0f/16, 1.0f/8, 1.0f/4, 1.0f/2, 3.0f/4,
                                        1.0f, 2.0f, 4.0f, 8.0f, 16.0f };
+
+    // QoL safety ceiling only: transparent at/below unity (Scene
+    // fully CCW + Isolate centre passes dry bit-transparent),
+    // asymptotes to +/-1.5 above it.
+    float softCeiling (float x)
+    {
+        const float a = std::abs (x);
+        if (a <= 1.0f) return x;
+        return std::copysign (1.0f + 0.5f * std::tanh ((a - 1.0f) / 0.5f), x);
+    }
 }
 
 DjddRmxFxProcessor::ParameterLayout DjddRmxFxProcessor::createParameterLayout()
@@ -95,7 +105,7 @@ void DjddRmxFxProcessor::prepareAudio (double sampleRate, int /*samplesPerBlock*
 
     for (auto& c : crossover) c.prepare (sampleRate, 200.0f, 2000.0f);
     for (auto& ch : addDelay) for (auto& d : ch) d.prepare (sampleRate, 1.0);
-    for (auto& ch : rollLoop) for (auto& r : ch) r.prepare (sampleRate, 2.0);
+    for (auto& ch : rollLoop) for (auto& r : ch) r.prepare (sampleRate, 4.0);
     for (auto& ch : shaper) for (auto& s : ch) s.prepare();
     for (auto& ch : gateEnv) for (auto& e : ch) e = 0.0f;
     for (auto& ch : gateGainState) for (auto& g : ch) g = 1.0f;
@@ -123,7 +133,11 @@ void DjddRmxFxProcessor::prepareAudio (double sampleRate, int /*samplesPerBlock*
     isoSmooth[2].setCurrentAndTargetValue (pIsoHi->load() * 0.01f);
     inputSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pInput->load()));
     outputSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pOutput->load(), -60.0f));
-    echoSamplesSmooth.setCurrentAndTargetValue ((float) (sampleRate * 0.5));
+    // Initial echo time from the actual Beat param (120 BPM assumed
+    // until the host reports one), not a hardcoded 1/1.
+    const int beatIdx = juce::jlimit (0, 9, (int) std::round (pBeat->load()));
+    echoSamplesSmooth.setCurrentAndTargetValue (
+        (float) (sampleRate * 0.5 * (double) beatValues[beatIdx]));
 }
 
 void DjddRmxFxProcessor::clearSceneState()
@@ -220,7 +234,7 @@ void DjddRmxFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::M
                                  pIsoHi->load() * 0.01f };
     for (int b = 0; b < 3; ++b)
     {
-        const int seg = (int) (juce::jlimit (0.01, 2.0, beatSeconds * cycleBeats (isoTarget[b])) * sr);
+        const int seg = (int) (juce::jlimit (0.01, 4.0, beatSeconds * cycleBeats (isoTarget[b])) * sr);
         for (auto& ch : rollLoop) ch[(size_t) b].setSegmentSamples (seg);
         // Roll records from the moment the knob is turned CW.
         const bool engaged = isoMode == isoTransRoll && isoTarget[b] > 0.02f;
@@ -259,7 +273,13 @@ void DjddRmxFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::M
         // Sub 1 echo delay time; Sub 1 reassigned to feedback trim
         // (Noise: volume, Reverb: degree); Sub 2 = modulation /
         // filter cutoff / pitch amount / reverb HP-LP cutoff.
-        if (scene > 0.0005f || sceneT > 0.0005f)
+        // The Scene path always runs: at fully CCW every wet gain
+        // below is 0 and every dry gain is 1 (original only, manual
+        // law), while echo/reverb tails decay in the background
+        // instead of freezing and resurrecting stale audio when the
+        // knob is turned up again. Echo balance endpoint: dry is
+        // ducked but not killed at full CW -- dry-kill on hardware
+        // is the separate RELEASE FX lever, not the Scene knob.
         {
             const float engage = smoothstep (0.0f, 0.04f, scene);
             const float modLfo = std::sin (6.28318530718f * modPhase); // -1..+1
@@ -472,12 +492,17 @@ void DjddRmxFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::M
                             if (k < 0.0f)
                             {
                                 // TRANS: cut cycle set by knob position
-                                // (zones 1/1..1/8 beat), full cut in the
-                                // second half of the cycle. Per-band
-                                // gate state, shared beat phase.
+                                // (zones 1/1..1/8 beat) and the knob
+                                // adjusts the *amount* cut (manual):
+                                // second-half gain falls with |k|,
+                                // reaching full cut only at full CCW,
+                                // so centre stays original (continuous
+                                // law, no full-silence jump on a nudge).
+                                // Per-band gate state, shared beat phase.
                                 const float mult = 1.0f / cycleBeats (k);
                                 const float phase = std::fmod (lfoPhase * mult, 1.0f);
-                                const float target = phase < 0.5f ? 1.0f : 0.0f;
+                                const float target = phase < 0.5f ? 1.0f
+                                                                  : 1.0f + k; // k<0
                                 if (ch == 0)
                                     transGateGain[b] = target + gateEdgeCoeff * (transGateGain[b] - target);
                                 y = band[b] * transGateGain[b];
@@ -528,7 +553,7 @@ void DjddRmxFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::M
         }
 
         for (int ch = 0; ch < numChannels; ++ch)
-            data[ch][n] = clampf (out[ch], -1.5f, 1.5f) * outGain;
+            data[ch][n] = softCeiling (out[ch]) * outGain;
 
         lfoPhase += transInc;
         if (lfoPhase >= 1.0f) lfoPhase -= 1.0f;

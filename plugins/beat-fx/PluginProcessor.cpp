@@ -238,12 +238,13 @@ void DjddBeatFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::
         }
 
         float wet[2] = { 0.0f, 0.0f };
-        // 100% WET insert (Bobby, 21 Dec 2026): once engaged the
-        // output is the processed signal only -- no dry bleed, and
-        // unselected bands are muted rather than passing dry.
-        // Level/Depth sets effect level/intensity internally.
+        // Hardware 1:1 (Bobby, 21 Dec 2026): engaged effect is wet
+        // on SELECTED bands only; unselected bands pass dry
+        // untouched (added back at output below), exactly like the
+        // DJM FX FREQUENCY switches. All bands selected = 100% wet.
+        // Level/Depth sets effect amount as on hardware.
         // A short engage ramp (depth 0..5%) avoids a click when
-        // turning the knob off centre; beyond it, fully wet.
+        // turning the knob off centre; beyond it, fully engaged.
         const float engage = smoothstep (0.0f, 0.05f, depth);
 
         switch (effect)
@@ -418,11 +419,11 @@ void DjddBeatFxProcessor::processAudio (juce::AudioBuffer<float>& buffer, juce::
 
         for (int ch = 0; ch < numChannels; ++ch)
         {
-            // Engaged = 100% wet (see engage above); dry only during
-            // the 0..5% engage ramp. unsel[] intentionally unused:
-            // unselected bands do not pass dry.
-            juce::ignoreUnused (unsel);
-            const float out = (1.0f - engage) * dry[ch] + engage * wet[ch];
+            // Engaged: wet selected bands + dry unselected bands
+            // (hardware law). Full dry only during the 0..5%
+            // engage ramp / amount 0 (handled above).
+            const float out = (1.0f - engage) * dry[ch]
+                            + engage * (unsel[ch] + wet[ch]);
             data[ch][n] = clampf (out, -1.5f, 1.5f) * outGain; // last-resort ceiling, trim after
         }
 

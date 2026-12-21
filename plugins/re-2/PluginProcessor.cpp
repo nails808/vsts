@@ -30,6 +30,17 @@ float softLimit (float x) noexcept
         return x;
     return std::copysign (0.8f + 0.2f * std::tanh ((a - 0.8f) / 0.2f), x);
 }
+
+// QoL output safety ceiling only: transparent at/below unity, so
+// the direct sound (effect off, or ECHO/REVERB at zero) passes
+// bit-transparent; asymptotes to 1.5.
+float softCeiling (float x) noexcept
+{
+    const float a = std::abs (x);
+    if (a <= 1.0f)
+        return x;
+    return std::copysign (1.0f + 0.5f * std::tanh ((a - 1.0f) / 0.5f), x);
+}
 } // namespace
 
 DjddRe2Processor::ParameterLayout DjddRe2Processor::createLayout()
@@ -99,12 +110,20 @@ void DjddRe2Processor::prepareAudio (double sampleRate, int /*maxBlockSize*/)
     for (auto& g : headGain) g.reset (sampleRate, 0.03);
     springGate.reset (sampleRate, 0.03);
     baseMs.reset (sampleRate, 0.35); // motor inertia glide
-    echoGain.setCurrentAndTargetValue (1.35f * std::pow (0.4f, 1.35f));
-    reverbGain.setCurrentAndTargetValue (std::pow (0.25f, 1.5f));
-    feedbackGain.setCurrentAndTargetValue (1.02f * std::pow (0.4f, 1.25f));
-    inputGate.setCurrentAndTargetValue (1.0f);
+    // Initialise from the actual parameters (restored state/preset),
+    // not the defaults, so prepare doesn't glide levels/rate from
+    // the wrong knob positions. Mappings match processAudio.
+    const float echo0      = apvts.getRawParameterValue ("echo")->load() * 0.01f;
+    const float reverb0    = apvts.getRawParameterValue ("reverb")->load() * 0.01f;
+    const float intensity0 = apvts.getRawParameterValue ("intensity")->load() * 0.01f;
+    const float rate0      = apvts.getRawParameterValue ("rate")->load() * 0.01f;
+    const bool on0         = apvts.getRawParameterValue ("on")->load() > 0.5f;
+    echoGain.setCurrentAndTargetValue (1.35f * std::pow (echo0, 1.35f));
+    reverbGain.setCurrentAndTargetValue (std::pow (reverb0, 1.5f));
+    feedbackGain.setCurrentAndTargetValue (1.02f * std::pow (intensity0, 1.25f));
+    inputGate.setCurrentAndTargetValue (on0 ? 1.0f : 0.0f);
     baseMs.setCurrentAndTargetValue (
-        600.0f * std::pow (20.0f / 600.0f, std::pow (0.5f, 1.25f))); // ~144 ms
+        600.0f * std::pow (20.0f / 600.0f, std::pow (rate0, 1.25f)));
     const int mode = juce::jlimit (0, numModes - 1,
         (int) apvts.getRawParameterValue ("mode")->load());
     for (int h = 0; h < 3; ++h)
@@ -239,7 +258,7 @@ void DjddRe2Processor::processAudio (juce::AudioBuffer<float>& buffer,
             }
 
             float out = dry + echoSum * echoLvl + springOut;
-            out = softLimit (out * 1.02f) * 0.98f;
+            out = softCeiling (out); // QoL ceiling, dry-transparent
             data[c][n] = out;
         }
     }

@@ -17,7 +17,7 @@
 // and the blue ON/OFF button. No photo assets.
 //
 // Parameters (see PluginProcessor.cpp):
-//   "effect" choice x12, "beat" choice x9 (1/16 .. 16/1),
+//   "effect" choice x12, "beat" choice x10 (1/16 .. 16/1),
 //   "amount" stored -100..+100 -> LEVEL/DEPTH, presented per effect:
 //     0..100% for Delay/Echo/Ping Pong/Reverb/Flanger/Phaser/Filter/
 //     Trans/Roll, -50..+50% for Pitch/Spiral/Helix; 0% = off, any
@@ -201,7 +201,7 @@ private:
     djdd_beat_fx_editor::EffectSelector effectSelector;
     djdd_beat_fx_editor::HardwareKnob amountKnob;  // LEVEL/DEPTH
 
-    std::array<std::unique_ptr<BacklitButton>, 9> beatButtons;
+    std::array<std::unique_ptr<BacklitButton>, 10> beatButtons;
     std::unique_ptr<BacklitButton> beatPrevButton, beatNextButton;
 
     // FX FREQUENCY: LOW / MID / HI, bound straight to the bool params.

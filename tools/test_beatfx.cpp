@@ -1,4 +1,6 @@
-// Headless regression tests for DJM Beat FX tempo sync + 100% wet.
+// Headless regression tests for DJM Beat FX tempo sync + hardware
+// band law: wet on selected bands, dry passes on unselected bands
+// (all selected = 100% wet).
 // Run with DJDD_LICENSE_BYPASS=1. Exit 0 = pass.
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <cmath>
@@ -36,7 +38,8 @@ static void setParam (juce::AudioProcessor& proc, const char* name, float value)
 // Render `seconds` of audio; impulse at impulseAtSec (or -1). Returns buffer ch0.
 static std::vector<float> render (double bpm, double startPpq, int effect,
                                   float amount, double seconds, double impulseAtSec,
-                                  float dc = 0.0f)
+                                  float dc = 0.0f, bool low = true, bool mid = true,
+                                  bool high = true, double sineHz = 0.0)
 {
     const double sr = 48000.0;
     const int block = 512;
@@ -47,6 +50,9 @@ static std::vector<float> render (double bpm, double startPpq, int effect,
     setParam (*proc, "Beat FX", (float) effect);
     setParam (*proc, "Beat", 5.0f);        // 1/1
     setParam (*proc, "Amount", amount);
+    setParam (*proc, "Low Band", low ? 1.0f : 0.0f);
+    setParam (*proc, "Mid Band", mid ? 1.0f : 0.0f);
+    setParam (*proc, "High Band", high ? 1.0f : 0.0f);
     const int total = (int) (seconds * sr);
     std::vector<float> out;
     out.reserve ((size_t) total);
@@ -60,6 +66,8 @@ static std::vector<float> render (double bpm, double startPpq, int effect,
         {
             const int idx = done + n;
             float v = dc;
+            if (sineHz > 0.0)
+                v = 0.5f * (float) std::sin (6.28318530718 * sineHz * idx / sr);
             if (impulseAtSec >= 0 && idx == (int) (impulseAtSec * sr)) v = 1.0f;
             buf.setSample (0, n, v);
             buf.setSample (1, n, v);
@@ -121,6 +129,31 @@ int main()
         const bool ok = early < 0.05f && later > 0.2f;
         std::printf ("%s trans PPQ phase: shut %.4f open %.4f\n",
                      ok ? "PASS" : "FAIL", early, later);
+        if (! ok) ++fails;
+    }
+
+    // 4) Hardware band law: 60 Hz sine lives in the Low band.
+    //    Delay 1/1 @120 BPM: nothing wet until the 0.5 s repeat.
+    //    Low deselected => dry low passes immediately (early RMS
+    //    high); all selected => 100% wet (early RMS ~0).
+    {
+        auto rmsEarly = [] (const std::vector<float>& v)
+        {
+            double acc = 0; int n = 0;
+            for (int i = 4800; i < 14400 && i < (int) v.size(); ++i)
+            { acc += (double) v[(size_t) i] * v[(size_t) i]; ++n; }
+            return std::sqrt (acc / juce::jmax (1, n));
+        };
+        auto allSel = render (120.0, 0.0, 0, 100.0f, 1.0, -1.0, 0.0f,
+                              true, true, true, 60.0);
+        auto lowOff = render (120.0, 0.0, 0, 100.0f, 1.0, -1.0, 0.0f,
+                              false, true, true, 60.0);
+        const double rmsAll = rmsEarly (allSel);
+        const double rmsLow = rmsEarly (lowOff);
+        const bool ok = rmsAll < 0.02 && rmsLow > 0.15;
+        std::printf ("%s band law: all-selected earlyRMS %.4f (wet), "
+                     "low-deselected earlyRMS %.4f (dry passes)\n",
+                     ok ? "PASS" : "FAIL", rmsAll, rmsLow);
         if (! ok) ++fails;
     }
 

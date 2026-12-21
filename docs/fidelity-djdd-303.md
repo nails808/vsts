@@ -20,12 +20,22 @@ voiced approximations where Roland publishes no numbers.
 - Panel controls are the hardware set: TUNING, CUTOFF, RESONANCE,
   ENV MOD, DECAY, ACCENT, VOLUME, waveform switch.
 - Accent emphasises filter and amp together (cutoff/env depth up,
-  level up), with a faster filter-env decay on accented notes, and
-  the ACCENT knob sets how strong programmed accents are.
-- Slide is a fixed-time pitch glide (~60 ms to settle, whatever the
+  level up), and the ACCENT knob sets how strong programmed
+  accents are. On an accented note the main-envelope decay is
+  shorted to its fixed shortest time (~200 ms) whatever the DECAY
+  knob says, and the VCA decay/release shorten likewise
+  (~200 ms / ~50 ms against the fixed ~1.23 s / near-instant
+  unaccented VCA envelope, which has no sustain: a held gate
+  fades out, as on the hardware).
+- Slide is a fixed-time RC pitch glide (tau ~60 ms, whatever the
   interval) with the gate held across the step boundary and no
   envelope retrigger. An accented slide still receives the accent
   pulse at the start of the slide.
+- Control ranges follow the published hardware law: TUNING
+  ±7 semitones (service spec approx. ±700 cents), TEMPO
+  40–300 BPM, DECAY ~200 ms–2 s, cutoff knob travel
+  ~302–2394 Hz before envelope modulation, and ENV MOD does not
+  reach zero (a small sweep floor remains at knob minimum).
 - Sequencer steps carry pitch, gate, accent and slide; rests are
   steps with the gate off. Patterns are 16 steps.
 - The filter does not self-oscillate at maximum resonance, like a
@@ -52,21 +62,22 @@ voiced approximations where Roland publishes no numbers.
   pulse. Modelled as a 46% polyBLEP pulse with a trace of saw
   bleed. The saw is polyBLEP band-limited; the hardware VCO is not
   band-limited and aliases/drifts in ways this does not.
-- **Envelopes.** Decay-only RC-style exponentials. DECAY maps
-  30 ms–2.5 s for the filter envelope and also shapes the amp
-  envelope's fall to its sustain floor; the hardware amp envelope
-  is essentially fixed and gates are shorter. Knob tapers (cutoff
-  ~70 Hz–9 kHz exponential, resonance and env-mod depths) are
-  voiced so the useful acid range sits mid-knob — Roland does not
-  publish tapers, so these are choices, not measurements.
-- **Tuning** is ±12 semitones of clean digital transposition; the
-  hardware TUNING knob is a narrower analogue offset with drift.
+- **Envelopes.** Decay-only RC-style exponentials with the
+  hardware's fixed interrelations (above); decay times are to
+  ~5% (tau = time/3). Knob tapers between the measured endpoints
+  (cutoff, resonance and env-mod depths) are voiced — Roland does
+  not publish tapers, so these are choices, not measurements.
+- **Tuning** is ±7 semitones of clean digital transposition; the
+  hardware TUNING knob is the same span as an analogue offset
+  with drift.
 
 ## Deliberate additions / deviations
 
 - **Host sync**: the sequencer follows DAW transport (PPQ + tempo,
   16th notes) when the host plays; an internal transport (PLAY,
-  TEMPO 60–200 BPM) runs it standalone or with the DAW stopped.
+  TEMPO 40–300 BPM) runs it standalone or with the DAW stopped.
+  Host tempo outside the hardware range is still followed
+  (host sync is the QoL; the internal knob is not).
   The hardware syncs via DIN sync and its own tempo knob.
 - **Swing** (0–60%, odd 16ths late) and **gate length** — not on
   the hardware, standard modern sequencer expectations.

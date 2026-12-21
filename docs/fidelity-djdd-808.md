@@ -47,7 +47,18 @@ samples are used anywhere.
   high-pass band (TONE balances low vs high), hats take the high
   band. Closed hat chokes the open hat.
 - Accent is a track of its own: steps on the accent row hit
-  harder, ACCENT LEVEL sets how much harder.
+  harder, ACCENT LEVEL sets how much harder — 0 dB at knob
+  minimum, and at maximum each voice answers by its service-note
+  amount (drums/toms/cowbell ~9–11 dB, clap/cymbal/hats ~6 dB,
+  maracas ~4.4 dB), not one flat gain for all voices.
+- Shared circuits choke: closed hat cuts open hat and vice
+  versa; rim shot/claves and hand clap/maracas (selector pairs
+  on one circuit each) cut each other off with a ~4 ms fade,
+  even though they have separate rows here.
+- Control/decay ranges follow the service chart: TEMPO
+  40–300 BPM; tom tuning LT 80–100 / MT 120–160 / HT 165–220 Hz;
+  bass-drum decay ~72 ms–2.36 s, cymbal 350–1200 ms, open hat
+  90–600 ms, closed hat fixed ~50 ms (decay times to −40 dB).
 - Step buttons are coloured in the hardware's groups of four:
   red, orange, yellow, white.
 
@@ -80,9 +91,11 @@ samples are used anywhere.
 - **Clap/maracas/rim/claves** envelopes and filter corners are
   the published approximations (clap band-pass ~1.3 kHz, bursts
   at 0/10/20 ms + tail); exact Qs and levels are choices.
-- **Knob tapers and ranges** (decay spans, tuning ±6 semitones,
-  accent depth, relative voice levels) are voiced so the useful
-  range sits mid-knob — Roland does not publish tapers.
+- **Knob tapers** between the chart endpoints, and relative
+  voice levels, are voiced so the useful range sits mid-knob —
+  Roland does not publish tapers. Decay-time definitions in the
+  chart are read as time to −40 dB; if Roland meant a different
+  endpoint the spans shift together, the ratios stand.
 - No circuit noise, hum, trigger bleed, individual outputs,
   DIN sync, or the hardware's pattern-write/song modes.
 
@@ -90,10 +103,13 @@ samples are used anywhere.
 
 - **Host sync**: the sequencer follows DAW transport (PPQ +
   tempo, 16th notes) when the host plays; an internal transport
-  (PLAY, TEMPO 60–200 BPM) runs it standalone or with the DAW
+  (PLAY, TEMPO 40–300 BPM) runs it standalone or with the DAW
   stopped. The hardware syncs via DIN sync and its own tempo
   knob.
-- **Swing** (0–60%, odd 16ths late), **per-voice mute/solo**,
+- **Swing** (0–60%, odd 16ths late), **per-voice mute/solo**
+  (mute always silences, including a soloed voice and its
+  ringing tail; solo selects among the unmuted — suite-wide
+  law, shared with DJDD-909/SEQ),
   per-voice level sliders in the grid gutter, drag-to-paint step
   editing, right-click audition, randomise and clear — not on
   the hardware, standard modern sequencer expectations.

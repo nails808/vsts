@@ -50,21 +50,59 @@ void DjddXoneFxProcessor::updateTargets (bool snap)
     set (freqPct, freqParam->load());
     set (resPct, resParam->load());
     bool anyOn = false;
+    bool typeOn[3];
     for (int i = 0; i < 3; ++i)
     {
-        const bool on = toggleParam[i]->load() > 0.5f;
-        anyOn = anyOn || on;
-        set (typeGain[i], on ? 1.0f : 0.0f);
+        typeOn[i] = toggleParam[i]->load() > 0.5f;
+        anyOn = anyOn || typeOn[i];
     }
-    set (wetGain, anyOn ? 1.0f : 0.0f);
+    // One crossfade only. The wet gain fades dry <-> filtered
+    // (the hardware switches are soft-switched to prevent
+    // clicks); the type gains must not fade at the same time or
+    // the output dips through (1-t)*dry + t*t*filtered. So:
+    // switching on from settled-off snaps the type gains (the
+    // wet fade does the work), switching type while on smooths
+    // them (response crossfade at full wet), and switching off
+    // freezes them so the filtered signal stays whole while the
+    // wet fade returns to dry.
+    const bool wasOn = wetGain.getTargetValue() > 0.5f;
+    if (snap)
+    {
+        for (int i = 0; i < 3; ++i)
+            typeGain[i].setCurrentAndTargetValue (typeOn[i] ? 1.0f : 0.0f);
+        wetGain.setCurrentAndTargetValue (anyOn ? 1.0f : 0.0f);
+    }
+    else if (anyOn)
+    {
+        const bool snapTypes = ! wasOn && wetGain.getCurrentValue() < 0.05f;
+        for (int i = 0; i < 3; ++i)
+        {
+            if (snapTypes)
+                typeGain[i].setCurrentAndTargetValue (typeOn[i] ? 1.0f : 0.0f);
+            else
+                typeGain[i].setTargetValue (typeOn[i] ? 1.0f : 0.0f);
+        }
+        wetGain.setTargetValue (1.0f);
+    }
+    else
+    {
+        wetGain.setTargetValue (0.0f); // type gains frozen, see above
+    }
 }
 
 void DjddXoneFxProcessor::prepareAudio (double sampleRate, int /*maxBlockSize*/)
 {
     const double sr = sampleRate > 0.0 ? sampleRate : 48000.0;
     oversampler.prepare (2);
+    // Oversampler group delay, measured from its impulse
+    // response; the dry path is delayed by the same amount
+    // (below), so this is truthful on and off.
+    setLatencySamples (15);
     for (auto& f : svf)
         f.reset();
+    for (auto& row : dryDelay)
+        for (auto& d : row) d = 0.0f;
+    dryPos[0] = dryPos[1] = 0;
     freqPct.reset (sr, 0.03);
     resPct.reset (sr, 0.03);
     for (auto& g : typeGain)
@@ -132,9 +170,15 @@ void DjddXoneFxProcessor::processAudio (juce::AudioBuffer<float>& buffer,
                     return comp * (gHp * out.hp + gBp * out.bp + gLp * out.lp);
                 });
 
-            // None toggled (wet == 0) is an exact dry passthrough.
+            // None toggled (wet == 0) is exact dry, delayed by
+            // the oversampler's 15 samples so the on/off
+            // crossfade is time-aligned (no comb) and the
+            // reported latency holds in both states.
+            const float dryDelayed = dryDelay[(size_t) ch][(size_t) dryPos[ch]];
+            dryDelay[(size_t) ch][(size_t) dryPos[ch]] = dry;
+            dryPos[ch] = (dryPos[ch] + 1) % 15;
             buffer.getWritePointer (ch)[n] =
-                (1.0f - wet) * dry
+                (1.0f - wet) * dryDelayed
                 + wet * djdd_xone_fx::softCeiling (filtered);
         }
     }

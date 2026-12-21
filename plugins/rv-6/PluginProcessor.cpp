@@ -44,13 +44,24 @@ constexpr ModePreset kPresets[DjddRv6Processor::numModes] = {
     { 1.1f, 2.4f, 1.0f, 8.0f, 6500.0, 20.0f, 0.55f },
 };
 
-// Transparent below 0.8, asymptotes to 1.0 (soft safety ceiling).
+// Transparent below 0.8, asymptotes to 1.0 (loop safety limiter).
 float softLimit (float x) noexcept
 {
     const float a = std::abs (x);
     if (a <= 0.8f)
         return x;
     return std::copysign (0.8f + 0.2f * std::tanh ((a - 0.8f) / 0.2f), x);
+}
+
+// QoL output safety ceiling only: transparent at/below unity, so
+// the direct sound (effect off, or E.LEVEL at zero) passes
+// bit-transparent; asymptotes to 1.5.
+float softCeiling (float x) noexcept
+{
+    const float a = std::abs (x);
+    if (a <= 1.0f)
+        return x;
+    return std::copysign (1.0f + 0.5f * std::tanh ((a - 1.0f) / 0.5f), x);
 }
 } // namespace
 
@@ -121,11 +132,20 @@ void DjddRv6Processor::prepareAudio (double sampleRate, int /*maxBlockSize*/)
     inputGate.reset (sampleRate, 0.005);
     sizeSmooth.reset (sampleRate, 0.08);
     rt60Smooth.reset (sampleRate, 0.08);
-    wetGain.setCurrentAndTargetValue (1.5f * std::pow (0.35f, 1.2f));
-    inputGate.setCurrentAndTargetValue (1.0f);
-    sizeSmooth.setCurrentAndTargetValue (1.25f);
-    rt60Smooth.setCurrentAndTargetValue (2.9f);
-    currentMode = pendingMode = (int) apvts.getRawParameterValue ("mode")->load();
+    // Initialise from the actual parameters (restored state/preset),
+    // not the defaults. Mappings match processAudio.
+    currentMode = pendingMode = juce::jlimit (0, (int) numModes - 1,
+        (int) apvts.getRawParameterValue ("mode")->load());
+    const float elevel0 = apvts.getRawParameterValue ("elevel")->load() * 0.01f;
+    const float time0   = apvts.getRawParameterValue ("time")->load() * 0.01f;
+    const bool on0      = apvts.getRawParameterValue ("on")->load() > 0.5f;
+    const auto& preset0 = kPresets[currentMode];
+    wetGain.setCurrentAndTargetValue (1.5f * std::pow (elevel0, 1.2f));
+    inputGate.setCurrentAndTargetValue (on0 ? 1.0f : 0.0f);
+    sizeSmooth.setCurrentAndTargetValue (
+        (preset0.sizeBase + preset0.sizeSpan * (0.25f + 0.5f * time0)) * 0.55f);
+    rt60Smooth.setCurrentAndTargetValue (preset0.rt60Min
+        * std::pow (preset0.rt60Max / preset0.rt60Min, time0));
     modeFade = 1.0f;
     modeFadingOut = false;
     lfoPhase = 0.0;
@@ -280,7 +300,10 @@ void DjddRv6Processor::processAudio (juce::AudioBuffer<float>& buffer,
             }
             if (currentMode == modeDynamic)
             {
-                const float absIn = std::abs (dry[c]);
+                // Envelope follows the gated input: switched off,
+                // the tail blooms instead of ducking under dry
+                // playing that no longer feeds the tank.
+                const float absIn = std::abs (dry[c] * inGate);
                 const float coeff = absIn > ch.env ? envAttack : envRelease;
                 ch.env = absIn + coeff * (ch.env - absIn);
                 const float duck = juce::jlimit (0.15f, 1.0f, 1.12f - 3.0f * ch.env);
@@ -290,7 +313,7 @@ void DjddRv6Processor::processAudio (juce::AudioBuffer<float>& buffer,
             w = ch.toneLp.process (w);
             w += toneLowGain * ch.toneLow.lowpass (w); // tilt shelf
             float out = dry[c] + w * wet;
-            out = softLimit (out * 1.02f) * 0.98f;
+            out = softCeiling (out); // QoL ceiling, dry-transparent
             data[c][n] = out;
         }
     }

@@ -41,3 +41,13 @@ Bobby reported: DJM Beat FX not tempo synced with DAW, and not 100% wet.
 - Delay 1/1 repeat time at 120 vs 140 BPM host tempo scales correctly.
 - No dry impulse at input time when engaged (100% wet null check).
 - Trans gate shut/open halves align to host PPQ position.
+
+## Update later 21 Dec 2026 — hardware 1:1 band law
+
+Bobby: mimic hardware 1:1 across ALL VSTs. Beat FX engaged law is
+now hardware-true: wet on SELECTED FX FREQUENCY bands, unselected
+bands pass dry untouched (reverts the mute-unselected behaviour
+shipped earlier that day). All bands selected = 100% wet. Amount 0
+= dry/off. Tempo PPQ-lock and BPM display fixes retained. Test
+added: 60 Hz sine, Low deselected => dry low passes immediately;
+all selected => early RMS ~0 (wet only).

@@ -37,12 +37,14 @@ float bandGainFor (float percent)
 }
 
 // Gentle warmth: the 1620/Bozak path is clean (THD < 0.1 % at
-// +20 dBu), so this is near-unity at working level and only
-// rounds peaks when LEVEL pushes past it. Oversampled (2x).
+// +20 dBu), so this is exactly unity at small signal (LEVEL at
+// its 75 % working position + isolator centred = unity, as the
+// ISO-X spec states) and only rounds peaks when LEVEL pushes
+// past it. Oversampled (2x).
 float warmth (float x)
 {
     constexpr float a = 0.4f;
-    return 0.99f * std::tanh (a * x) / a;
+    return std::tanh (a * x) / a;
 }
 } // namespace
 
@@ -94,6 +96,9 @@ void DjddUrei1620Processor::prepareAudio (double sampleRate, int /*maxBlockSize*
 {
     const double sr = sampleRate > 0.0 ? sampleRate : 48000.0;
     oversampler.prepare (2);
+    // Oversampler group delay, measured from its impulse
+    // response; the signal always passes through it.
+    setLatencySamples (15);
     for (int i = 0; i < numSplits; ++i)
     {
         const float f = juce::jlimit (10.0f, (float) (sr * 0.49), splitHz[i]);

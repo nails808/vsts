@@ -62,6 +62,17 @@ float softLimit (float x) noexcept
         return x;
     return std::copysign (0.8f + 0.2f * std::tanh ((a - 0.8f) / 0.2f), x);
 }
+
+// QoL output safety ceiling only: transparent at/below unity, so
+// the direct sound (pedal off, or E.LEVEL at zero) passes
+// bit-transparent like the hardware dry path; asymptotes to 1.5.
+float softCeiling (float x) noexcept
+{
+    const float a = std::abs (x);
+    if (a <= 1.0f)
+        return x;
+    return std::copysign (1.0f + 0.5f * std::tanh ((a - 1.0f) / 0.5f), x);
+}
 } // namespace
 
 DjddDd8Processor::ParameterLayout DjddDd8Processor::createLayout()
@@ -118,11 +129,26 @@ void DjddDd8Processor::prepareAudio (double sampleRate, int /*maxBlockSize*/)
     feedbackGain.reset (sampleRate, 0.02);
     inputGate.reset (sampleRate, 0.005);
     delayMs.reset (sampleRate, 0.06);
-    wetGain.setCurrentAndTargetValue (0.39f); // E.Level 35% mapping below
-    feedbackGain.setCurrentAndTargetValue (std::pow (0.4f, 0.65f));
-    inputGate.setCurrentAndTargetValue (1.0f);
-    delayMs.setCurrentAndTargetValue (126.0f); // 50% of 20-800 log
-    currentMode = pendingMode = (int) apvts.getRawParameterValue ("mode")->load();
+    // Initialise from the actual parameters (restored state/preset),
+    // not the defaults, so prepare doesn't glide levels/time from
+    // the wrong knob positions. Mappings match processAudio.
+    currentMode = pendingMode = juce::jlimit (0, (int) numModes - 1,
+        (int) apvts.getRawParameterValue ("mode")->load());
+    const float elevel0   = apvts.getRawParameterValue ("elevel")->load() * 0.01f;
+    const float feedback0 = apvts.getRawParameterValue ("feedback")->load() * 0.01f;
+    const float time0     = apvts.getRawParameterValue ("time")->load() * 0.01f;
+    const bool on0        = apvts.getRawParameterValue ("on")->load() > 0.5f;
+    const auto& voice0 = kVoicings[currentMode];
+    float wet0 = std::pow (elevel0, 1.15f) / std::pow (0.75f, 1.15f);
+    if (currentMode == modeReverse)
+        wet0 = juce::jmin (wet0, 1.0f);
+    wetGain.setCurrentAndTargetValue (wet0);
+    feedbackGain.setCurrentAndTargetValue (currentMode == modeGlt
+        ? voice0.fbCap
+        : voice0.fbCap * std::pow (feedback0, 0.65f));
+    inputGate.setCurrentAndTargetValue (on0 ? 1.0f : 0.0f);
+    delayMs.setCurrentAndTargetValue (voice0.timeLoMs
+        * std::pow (voice0.timeHiMs / voice0.timeLoMs, time0));
     modeFade = 1.0f;
     modeFadingOut = false;
     lfoPhaseWow = lfoPhaseFlutter = lfoPhaseMod = gatePhase = 0.0;
@@ -336,13 +362,16 @@ void DjddDd8Processor::processAudio (juce::AudioBuffer<float>& buffer,
                     wetOut *= 0.55f + 0.75f * ch.swell;
             }
 
-            // REVERSE at E.LEVEL max: effect only, no direct (manual).
+            // REVERSE at E.LEVEL max: effect only, no direct
+            // (manual) -- but only while the effect is on. Switching
+            // off restores the direct sound (carryover tail rings
+            // over it); inGate carries the on/off transition.
             float dryGain = 1.0f;
             if (currentMode == modeReverse)
-                dryGain = 1.0f - juce::jlimit (0.0f, 1.0f,
+                dryGain = 1.0f - inGate * juce::jlimit (0.0f, 1.0f,
                                                (elevel - 0.9f) / 0.1f);
             float out = dry * dryGain + wetOut * wet;
-            out = softLimit (out * 1.02f) * 0.98f; // soft safety ceiling
+            out = softCeiling (out); // QoL ceiling, dry-transparent
             data[c][n] = out;
         }
     }

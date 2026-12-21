@@ -168,22 +168,31 @@ void AuditionPlayer::mixInto (juce::AudioBuffer<float>& buffer,
     if (! looping.load() && totalLength > 0 && pos >= totalLength)
         playing = false;
 
-    // Short gain ramp avoids clicks on play/pause.
-    auto gainStep = (targetGain - smoothedGain)
-                    / (float) juce::jmax (1, numSamples);
-    auto numChannels = juce::jmin (buffer.getNumChannels(), 2);
-    for (int ch = 0; ch < numChannels; ++ch)
+    // Fixed ~5 ms gain ramp avoids clicks on play/pause/volume
+    // changes at any block size or sample rate (the old ramp
+    // spanned exactly one block, so it clicked at small buffers
+    // and dragged at large ones). Mono output folds the stereo
+    // audition down instead of dropping the right channel.
+    const float coeff = (float) (1.0 - std::exp (
+        -1.0 / juce::jmax (1.0, 0.005 * hostSampleRate)));
+    const int numChannels = buffer.getNumChannels();
+    for (int i = 0; i < numSamples; ++i)
     {
-        auto* dest = buffer.getWritePointer (ch);
-        auto* src = scratch.getReadPointer (juce::jmin (ch, 1));
-        auto gain = smoothedGain;
-        for (int i = 0; i < numSamples; ++i)
+        smoothedGain += (targetGain - smoothedGain) * coeff;
+        if (std::abs (targetGain - smoothedGain) < 0.0001f)
+            smoothedGain = targetGain;
+        const float l = scratch.getReadPointer (0)[i] * smoothedGain;
+        const float r = scratch.getReadPointer (1)[i] * smoothedGain;
+        if (numChannels > 1)
         {
-            gain += gainStep;
-            dest[i] += src[i] * gain;
+            buffer.getWritePointer (0)[i] += l;
+            buffer.getWritePointer (1)[i] += r;
+        }
+        else if (numChannels == 1)
+        {
+            buffer.getWritePointer (0)[i] += 0.5f * (l + r);
         }
     }
-    smoothedGain = targetGain;
 }
 
 } // namespace noise

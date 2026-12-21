@@ -27,8 +27,12 @@
 // caps the resonance peak at a musical level (Q 0.71 mild to ~14
 // wild; the hardware does not self-oscillate). Summed responses
 // match the manual: HPF+LPF is a notch, all three are all-pass.
-// A soft ceiling guards resonant peaks; the dry path is never
-// touched when the filter is off. The hardware's per-filter ON
+// A soft ceiling guards resonant peaks; with no type toggled
+// the output is exact dry, delayed 15 samples to match the
+// oversampler (reported as plugin latency) so the soft-switch
+// crossfade -- the hardware switches are soft-switched against
+// clicks -- is time-aligned with no level dip. The hardware's
+// per-filter ON
 // switch, LFO and channel assign are not modelled (no params for
 // them); toggling a type on is the on switch.
 // See ~/workspace/vsts/docs/fidelity-mixers.md.
@@ -61,7 +65,8 @@ struct TptSvf
 
 // Minimal polyphase windowed-sinc oversampler (no juce_dsp
 // dependency). Buffers are allocated in prepare(); process() does
-// no allocation. Latency is ~tapsPerPhase/2 input samples.
+// no allocation. Group delay is 15 input samples (measured
+// from the impulse response), reported via setLatencySamples.
 struct Oversampler
 {
     static constexpr int tapsPerPhase = 16;
@@ -184,6 +189,11 @@ private:
 
     djdd_xone_fx::Oversampler oversampler;
     std::array<djdd_xone_fx::TptSvf, 2> svf;
+    // Dry copy delayed by the oversampler's 15-sample group
+    // delay, so off is exact dry at the reported latency and
+    // the soft-switch crossfade is time-aligned.
+    float dryDelay[2][15] {};
+    int dryPos[2] {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DjddXoneFxProcessor)
 };

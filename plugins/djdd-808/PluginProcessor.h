@@ -138,7 +138,9 @@ private:
     struct VoiceState
     {
         bool active = false;
-        bool choked = false;      // open hat choked by closed hat
+        bool choked = false;      // cut off by its shared-circuit pair
+        float chokeGain = 1.0f;   // ~4 ms choke fade
+        bool bypassMuteSolo = false; // editor preview
         bool conga = false;       // tom row playing its conga sound
         double phase[6] = {};     // oscillator phases (metallic cluster)
         float env = 0.0f;         // main amplitude envelope
@@ -155,7 +157,8 @@ private:
 
         void reset()
         {
-            active = choked = conga = false;
+            active = choked = conga = bypassMuteSolo = false;
+            chokeGain = 1.0f;
             for (auto& p : phase) p = 0.0;
             env = env2 = pitchEnv = pitchEnv2 = gain = 0.0f;
             age = 0;

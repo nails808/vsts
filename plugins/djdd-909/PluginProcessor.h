@@ -139,7 +139,8 @@ private:
     struct VoiceState
     {
         bool active = false;
-        bool choked = false; // open hat choked by closed hat
+        bool choked = false; // hat cut off by the other hat (shared channel)
+        bool bypassMuteSolo = false; // editor preview
         double phase[6] = {};
         float env = 0.0f;
         float env2 = 0.0f;
@@ -155,7 +156,7 @@ private:
 
         void reset()
         {
-            active = choked = false;
+            active = choked = bypassMuteSolo = false;
             for (auto& p : phase) p = 0.0;
             env = env2 = pitchEnv = pitchEnv2 = gain = accentAmt = 0.0f;
             age = 0;

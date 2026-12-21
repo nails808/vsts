@@ -2,24 +2,26 @@
 
 Fifteen DJ-hardware-inspired effects and instruments from [DJDD](https://djdd.online), built
 with [JUCE 8](https://juce.com) (C++17, CMake). Each ships as **VST3**
-(macOS + Windows), **AU** (macOS) and a **Standalone** app. macOS builds
-are universal (Apple Silicon + Intel).
+(macOS + Windows) and **AU** (macOS); **DJDD-303, DJDD-808, DJDD-909 and
+DJDD-SEQ also ship a Standalone app** — every other plugin (noise
+included) is plugin-only. macOS builds are universal (Apple Silicon +
+Intel).
 
 ## Products
 
 | Product | Slug | Price (US$) | Formats | Inspired by |
 |---|---|---|---|---|
-| DJM Beat FX | `beat-fx` | 20 | VST3 / AU / Standalone | Pioneer DJM beat-synced FX section |
-| DJM Sound Color FX | `sound-color-fx` | 20 | VST3 / AU / Standalone | Pioneer DJM Sound Color FX |
-| RMX FX | `rmx-fx` | 20 | VST3 / AU / Standalone | Pioneer RMX-1000 performance FX |
-| Xone EQ | `xone-eq` | 20 | VST3 / AU / Standalone | Allen & Heath Xone 4-band EQ |
-| DJM EQ | `djm-eq` | 20 | VST3 / AU / Standalone | Pioneer DJM 3-band EQ |
-| XONE FX | `xone-fx` | 20 | VST3 / AU / Standalone | Allen & Heath Xone filter/FX |
-| MODEL 1 | `model-1` | 20 | VST3 / AU / Standalone | PLAYdifferently MODEL 1 channel strip |
-| UREI 1620 | `urei-1620` | 20 | VST3 / AU / Standalone | UREI 1620 rotary mixer channel |
-| DD-8 | `dd-8` | 20 | VST3 / AU / Standalone | Boss DD-8 digital delay |
-| RV-6 | `rv-6` | 20 | VST3 / AU / Standalone | Boss RV-6 reverb |
-| RE-2 | `re-2` | 20 | VST3 / AU / Standalone | Boss RE-2 Space Echo |
+| DJM Beat FX | `beat-fx` | 20 | VST3 / AU | Pioneer DJM beat-synced FX section |
+| DJM Sound Color FX | `sound-color-fx` | 20 | VST3 / AU | Pioneer DJM Sound Color FX |
+| RMX FX | `rmx-fx` | 20 | VST3 / AU | Pioneer RMX-1000 performance FX |
+| Xone EQ | `xone-eq` | 20 | VST3 / AU | Allen & Heath Xone 4-band EQ |
+| DJM EQ | `djm-eq` | 20 | VST3 / AU | Pioneer DJM 3-band EQ |
+| XONE FX | `xone-fx` | 20 | VST3 / AU | Allen & Heath Xone filter/FX |
+| MODEL 1 | `model-1` | 20 | VST3 / AU | PLAYdifferently MODEL 1 channel strip |
+| UREI 1620 | `urei-1620` | 20 | VST3 / AU | UREI 1620 rotary mixer channel |
+| DD-8 | `dd-8` | 20 | VST3 / AU | Boss DD-8 digital delay |
+| RV-6 | `rv-6` | 20 | VST3 / AU | Boss RV-6 reverb |
+| RE-2 | `re-2` | 20 | VST3 / AU | Boss RE-2 Space Echo |
 | DJDD-303 | `djdd-303` | 20 | VST3 / AU / Standalone | Roland TB-303 Bass Line (synth + sequencer) |
 | DJDD-808 | `djdd-808` | 20 | VST3 / AU / Standalone | Roland TR-808 Rhythm Composer (drum synth + sequencer) |
 | DJDD-909 | `djdd-909` | 20 | VST3 / AU / Standalone | Roland TR-909 Rhythm Composer (drum synth + sequencer) |
@@ -115,23 +117,35 @@ cmake --build build --parallel
 ```
 
 On macOS this produces a universal (arm64 + x86_64) build by default.
-Artefacts land in `build/<Target>_artefacts/Release/{VST3,AU,Standalone}/`.
+Artefacts land in `build/<Target>_artefacts/Release/{VST3,AU}/` (plus
+`Standalone/` for DJDD-303/808/909/SEQ only, with icons from
+`assets/icons/<slug>-{1024,256}.png`).
 
 Packaging (macOS):
 
 ```sh
 packaging/make-pkg.sh build dist
-# -> dist/DJDD-VSTs-macOS.pkg and dist/macos/<Product>-macOS.zip
+# -> dist/DJDD-VSTs-macOS.pkg   suite installer: VST3 ->
+#    /Library/Audio/Plug-Ins/VST3, AU -> .../Components, standalone
+#    apps (303/808/909/SEQ) -> /Applications
+# -> dist/macos/<Product>-macOS.zip   per-plugin zip containing only
+#    <Product>-Installer.pkg + README.txt (no bare .vst3/.component)
 ```
 
-Packaging (Windows): stage the `.vst3` bundles into `dist\windows\VST3`,
+Packaging (Windows): stage the `.vst3` bundles into `dist\windows\VST3`
+and the four standalone exes into `dist\windows\Standalone\<Product>\`,
 install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then compile
-`installer\djdd.iss`.
+`installer\djdd.iss` for the suite installer, or with
+`/DPerPlugin=1 /DProductName=... /DProductId=...` (plus
+`/DStandaloneExe=...` for 303/808/909/SEQ) for a per-plugin
+`<Product>-Setup.exe`, zipped with a README.txt as
+`<Product>-Windows.zip`. CI does all of this and verifies the zip
+contents and installer payloads.
 
 ### CI / releases
 
 `.github/workflows/release.yml` runs on every push to `main` (and on
-manual dispatch): it builds all fourteen suite plugins (plus noise) on macOS (universal) and
+manual dispatch): it builds all fifteen suite plugins (plus noise) on macOS (universal) and
 Windows (x64), builds the `.pkg` and Inno Setup installers plus
 per-plugin zips, and publishes them as a GitHub release tagged
 `v1.0.<run number>`, marked latest.

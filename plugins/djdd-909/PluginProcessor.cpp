@@ -217,15 +217,15 @@ DjddProcessor::ParameterLayout Djdd909Processor::createParameterLayout()
     layout.add (boolean ("play", "Play (internal)", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "bpm", 1 }, "Tempo",
-        juce::NormalisableRange<float> (60.0f, 200.0f, 0.1f), 124.0f,
+        juce::NormalisableRange<float> (37.0f, 290.0f, 0.1f), 124.0f, // hardware tempo range
         juce::AudioParameterFloatAttributes().withLabel ("BPM")));
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "shuffle", 1 }, "Shuffle",
-        juce::NormalisableRange<float> (0.0f, 60.0f, 0.1f), 0.0f,
+        juce::NormalisableRange<float> (0.0f, 50.0f, 0.1f), 0.0f, // S7 max ~50% of a 16th
         juce::AudioParameterFloatAttributes().withLabel ("%")));
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "flamMs", 1 }, "Flam Interval",
-        juce::NormalisableRange<float> (8.0f, 50.0f, 0.1f), 24.0f,
+        juce::NormalisableRange<float> (20.0f, 48.0f, 4.0f), 24.0f, // flam types: 20..48 ms in 4 ms steps
         juce::AudioParameterFloatAttributes().withLabel ("ms")));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "pattern", 1 }, "Pattern",
@@ -580,9 +580,12 @@ bool Djdd909Processor::voiceAudible (int voice) const
         if (voiceParams[(size_t) v].solo->load (std::memory_order_relaxed) > 0.5f)
             anySolo = true;
     const auto& vp = voiceParams[(size_t) voice];
-    if (anySolo)
-        return vp.solo->load (std::memory_order_relaxed) > 0.5f;
-    return vp.mute->load (std::memory_order_relaxed) <= 0.5f;
+    // Mute always silences, even a soloed voice (suite-wide law,
+    // as in DJDD-SEQ); solo then selects among the unmuted.
+    if (vp.mute->load (std::memory_order_relaxed) > 0.5f)
+        return false;
+    return ! anySolo
+        || vp.solo->load (std::memory_order_relaxed) > 0.5f;
 }
 
 //==============================================================================
@@ -604,6 +607,7 @@ void Djdd909Processor::triggerVoice (int voice, float accent01,
     st.gain = std::pow (level01, 1.4f)
             * (0.70f + 0.55f * st.accentAmt)
             * (0.30f + 0.70f * clamp01 (velocity01));
+    st.bypassMuteSolo = bypassMuteSolo;
     auto knob = [] (std::atomic<float>* p)
     {
         return p != nullptr ? clamp01 (p->load (std::memory_order_relaxed) * 0.01f)
@@ -653,9 +657,13 @@ void Djdd909Processor::triggerVoice (int voice, float accent01,
             break;
     }
     // Metallic voices keep free-running cluster phases (variation
-    // between hits); closed hat chokes open hat, as on hardware.
+    // between hits). The hats share one channel on the hardware
+    // and cut each other: closed chokes open, and an open hit
+    // takes the channel over from a ringing closed hat.
     if (voice == ch && voices[oh].active)
         voices[oh].choked = true;
+    if (voice == oh && voices[ch].active)
+        voices[ch].choked = true;
 }
 
 //==============================================================================
@@ -960,16 +968,16 @@ void Djdd909Processor::processAudio (juce::AudioBuffer<float>& buffer,
     const double sr = currentSampleRate > 0.0 ? currentSampleRate : 48000.0;
     const bool seqOn = pSeqOn->load() > 0.5f;
     const bool playParam = pPlay->load() > 0.5f;
-    const float shuffle01 = juce::jlimit (0.0f, 0.6f, pShuffle->load() * 0.01f);
+    const float shuffle01 = juce::jlimit (0.0f, 0.5f, pShuffle->load() * 0.01f);
     const std::int64_t flamSamples = (std::int64_t) std::llround (
-        juce::jlimit (8.0f, 50.0f, pFlamMs->load()) * 0.001 * sr);
+        juce::jlimit (20.0f, 48.0f, pFlamMs->load()) * 0.001 * sr);
     const bool flamLookahead = patternHasFlam (currentPattern());
     const std::int64_t lookaheadSamples = flamLookahead ? flamSamples : 0;
 
     bool hostPlaying = false;
     bool hostHasPpq = false;
     double hostPpq = 0.0;
-    double bpm = juce::jlimit (60.0, 200.0, (double) pBpm->load());
+    double bpm = juce::jlimit (37.0, 290.0, (double) pBpm->load());
     if (auto* playHead = getPlayHead())
     {
         if (auto position = playHead->getPosition())
@@ -1122,7 +1130,14 @@ void Djdd909Processor::processAudio (juce::AudioBuffer<float>& buffer,
 
         float mix = 0.0f;
         for (int v = 0; v < numVoices; ++v)
-            mix += renderVoice (v);
+        {
+            // Mute/solo act on the ringing tail too, not just at
+            // the trigger: render (envelopes advance) but discard
+            // inaudible voices. Editor preview bypasses.
+            const float out = renderVoice (v);
+            if (voices[(size_t) v].bypassMuteSolo || voiceAudible (v))
+                mix += out;
+        }
         const float master = std::pow (smMaster.getNextValue(), 1.5f) * 0.9f;
         const float sample = softCeiling (mix * master);
         for (int ch = 0; ch < numChannels; ++ch)

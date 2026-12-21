@@ -146,11 +146,14 @@ DjddProcessor::ParameterLayout DjddSeqProcessor::createParameterLayout()
         const juce::String id (trackId (t));
         const juce::String name (trackName (t));
         layout.add (boolean (id + "Mute", name + " Mute", false));
-        layout.add (boolean (id + "Solo", name + " Solo", t == 2)); // mockup: hat soloed
+        layout.add (boolean (id + "Solo", name + " Solo", false));
         layout.add (boolean (id + "Rev", name + " Reverse", false));
+        // Closed/open hat choke each other by default (group 1),
+        // the standard drum-machine law; other tracks start free.
         layout.add (std::make_unique<juce::AudioParameterChoice> (
             juce::ParameterID { id + "Choke", 1 }, name + " Choke Group",
-            juce::StringArray { "Off", "1", "2", "3", "4" }, 0));
+            juce::StringArray { "Off", "1", "2", "3", "4" },
+            (t == 2 || t == 3) ? 1 : 0));
         layout.add (pct (id + "Tone", name + " Tone", 55.0f));
         layout.add (pct (id + "Decay", name + " Decay", 70.0f));
         layout.add (pct (id + "Sat", name + " Saturation", 10.0f));
@@ -614,12 +617,14 @@ void DjddSeqProcessor::triggerTrack (int track, float velocity, bool bypassMuteS
     if (sample == nullptr || sample->buffer.getNumSamples() == 0)
         return;
 
-    // Choke: triggering a track silences other tracks in its group.
+    // Choke: triggering a track silences other tracks in its
+    // group, with a ~4 ms fade rather than a click.
     const int group = (int) param (trackParams[(size_t) track].choke);
     if (group > 0)
         for (int t = 0; t < numTracks; ++t)
-            if (t != track && (int) param (trackParams[(size_t) t].choke) == group)
-                voices[(size_t) t].active = false;
+            if (t != track && (int) param (trackParams[(size_t) t].choke) == group
+                && voices[(size_t) t].active)
+                voices[(size_t) t].choking = true;
 
     auto& v = voices[(size_t) track];
     const bool rev = param (trackParams[(size_t) track].rev) > 0.5f;
@@ -630,6 +635,9 @@ void DjddSeqProcessor::triggerTrack (int track, float velocity, bool bypassMuteS
     v.position = rev ? (double) sample->buffer.getNumSamples() - 1.0 : 0.0;
     v.velocity = velocity;
     v.env = 1.0f;
+    v.choking = false;
+    v.chokeGain = 1.0f;
+    v.bypassMuteSolo = bypassMuteSolo;
     const float decay01 = clamp01 (param (trackParams[(size_t) track].decay, 70.0f) * 0.01f);
     // Decay 100 = full sample; lower values shorten exponentially.
     const double tau = decay01 >= 0.999f ? 1.0e9
@@ -736,7 +744,9 @@ void DjddSeqProcessor::processAudio (juce::AudioBuffer<float>& buffer,
                                           (int) (secPerQuarter * 0.5 * sr));
     const int delaySamples = juce::jlimit (1, (int) delayLine.bufL.size() - 1,
                                            (int) (secPerQuarter * 0.75 * sr));
-    const float masterGain = juce::Decibels::decibelsToGain (param (pMaster, -3.0f));
+    const float masterDb = param (pMaster, -3.0f);
+    const float masterGain = masterDb <= -35.99f ? 0.0f
+                             : juce::Decibels::decibelsToGain (masterDb);
 
     float* outL = buffer.getWritePointer (0);
     float* outR = numChannels > 1 ? buffer.getWritePointer (1) : outL;
@@ -813,10 +823,16 @@ void DjddSeqProcessor::processAudio (juce::AudioBuffer<float>& buffer,
             float r = buf.getNumChannels() > 1 ? readCh (1) : l;
             v.position += v.increment;
             v.env *= v.envCoeff;
+            if (v.choking)
+            {
+                v.chokeGain *= (float) std::exp (-1.0 / (0.004 * sr));
+                if (v.chokeGain < 0.0004f)
+                    v.active = false;
+            }
             if (v.env < 0.0004f)
                 v.active = false;
-            l *= v.env * v.velocity;
-            r *= v.env * v.velocity;
+            l *= v.env * v.velocity * v.chokeGain;
+            r *= v.env * v.velocity * v.chokeGain;
 
             const auto& tp = trackParams[(size_t) t];
             // Sample: Tone (low-pass) -> Sat (soft clip)
@@ -879,14 +895,22 @@ void DjddSeqProcessor::processAudio (juce::AudioBuffer<float>& buffer,
                 v.compGain += (target - v.compGain) * 0.01f;
                 l *= v.compGain; r *= v.compGain;
             }
-            // Level: Vol + Pan (constant power)
-            const float vol = juce::Decibels::decibelsToGain (param (tp.vol, -2.0f));
+            // Level: Vol + Pan (constant power). The bottom of
+            // the Vol range is silence, not -36 dB. Mute/solo act
+            // on the ringing tail too: the chain still runs (so
+            // state advances) but inaudible tracks contribute
+            // nothing to dry or sends. Preview bypasses.
+            const float volDb = param (tp.vol, -2.0f);
+            const float vol = volDb <= -35.99f ? 0.0f
+                              : juce::Decibels::decibelsToGain (volDb);
             const float pan = juce::jlimit (-1.0f, 1.0f, param (tp.pan));
             const float panL = std::cos ((pan + 1.0f) * juce::MathConstants<float>::pi * 0.25f);
             const float panR = std::sin ((pan + 1.0f) * juce::MathConstants<float>::pi * 0.25f);
             l *= vol * panL * 1.4142f;
             r *= vol * panR * 1.4142f;
 
+            if (! v.bypassMuteSolo && ! trackAudible (t))
+                l = r = 0.0f;
             dryL += l; dryR += r;
             const float echoSend = clamp01 (param (tp.echo) * 0.01f);
             const float delaySend = clamp01 (param (tp.delay) * 0.01f);
@@ -941,12 +965,31 @@ void DjddSeqProcessor::processAudio (juce::AudioBuffer<float>& buffer,
 
         float mixL = dryL + echoOutL * 0.7f + delayOutL * 0.8f + verbOut[0] * 0.9f;
         float mixR = dryR + echoOutR * 0.7f + delayOutR * 0.8f + verbOut[1] * 0.9f;
-        // Soft ceiling so stacked tracks never clip harshly.
-        mixL = std::tanh (mixL * masterGain);
-        mixR = std::tanh (mixR * masterGain);
-        outL[n] = mixL;
+        // Master gain means what it says (unity below the
+        // ceiling); the suite's soft ceiling only catches peaks
+        // over 0.95, instead of the old always-on tanh that made
+        // even a single track peak ~2.4 dB under its setting.
+        auto softCeiling = [] (float x)
+        {
+            const float a = std::abs (x);
+            if (a <= 0.95f)
+                return x;
+            const float y = 0.95f + 0.05f * std::tanh ((a - 0.95f) / 0.05f);
+            return x < 0.0f ? -y : y;
+        };
+        mixL = softCeiling (mixL * masterGain);
+        mixR = softCeiling (mixR * masterGain);
         if (numChannels > 1)
+        {
+            outL[n] = mixL;
             outR[n] = mixR;
+        }
+        else
+        {
+            // Mono output folds both sides down; a hard-panned
+            // track must not vanish.
+            outL[n] = 0.5f * (mixL + mixR);
+        }
     }
 }
 

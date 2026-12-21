@@ -214,7 +214,7 @@ DjddProcessor::ParameterLayout Djdd808Processor::createParameterLayout()
     layout.add (boolean ("play", "Play (internal)", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "bpm", 1 }, "Tempo",
-        juce::NormalisableRange<float> (60.0f, 200.0f, 0.1f), 112.0f,
+        juce::NormalisableRange<float> (40.0f, 300.0f, 0.1f), 112.0f, // service spec tempo range
         juce::AudioParameterFloatAttributes().withLabel ("BPM")));
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "swing", 1 }, "Swing",
@@ -466,9 +466,12 @@ bool Djdd808Processor::voiceAudible (int voice) const
         if (voiceParams[(size_t) v].solo->load (std::memory_order_relaxed) > 0.5f)
             anySolo = true;
     const auto& vp = voiceParams[(size_t) voice];
-    if (anySolo)
-        return vp.solo->load (std::memory_order_relaxed) > 0.5f;
-    return vp.mute->load (std::memory_order_relaxed) <= 0.5f;
+    // Mute always silences, even a soloed voice (suite-wide law,
+    // as in DJDD-SEQ); solo then selects among the unmuted.
+    if (vp.mute->load (std::memory_order_relaxed) > 0.5f)
+        return false;
+    return ! anySolo
+        || vp.solo->load (std::memory_order_relaxed) > 0.5f;
 }
 
 //==============================================================================
@@ -488,9 +491,20 @@ void Djdd808Processor::triggerVoice (int voice, float accent01,
     const float level01 = clamp01 (vp.level->load (std::memory_order_relaxed) * 0.01f);
     const float accentAmt = clamp01 (accent01)
                           * clamp01 (pAccentLevel->load (std::memory_order_relaxed) * 0.01f);
-    st.gain = std::pow (level01, 1.4f)
-            * (0.72f + 0.50f * accentAmt)
+    // Accent law from the service notes: ACCENT LEVEL spans
+    // 0..10 dB and each voice answers the hotter trigger by its
+    // own amount (output volts, unaccented -> full accent):
+    // drums/toms/cowbell ~9-11 dB, clap/cymbal/hats ~6 dB,
+    // maracas ~4.4 dB. Base 0.42 leaves headroom so a full
+    // accent lands near the old peak instead of clipping.
+    static const float accentDb[numVoices] =
+        { 9.1f, 10.5f, 10.7f, 10.5f, 10.7f, 10.5f, 10.1f,
+          6.0f, 4.4f, 10.7f, 6.0f, 6.0f, 6.0f };
+    st.gain = std::pow (level01, 1.4f) * 0.42f
+            * std::pow (10.0f, accentAmt * accentDb[voice] / 20.0f)
             * (0.35f + 0.65f * clamp01 (velocity01));
+    st.bypassMuteSolo = bypassMuteSolo;
+    st.chokeGain = 1.0f;
     st.knobA = vp.knobA != nullptr
         ? clamp01 (vp.knobA->load (std::memory_order_relaxed) * 0.01f) : 0.5f;
     st.knobB = vp.knobB != nullptr
@@ -539,9 +553,23 @@ void Djdd808Processor::triggerVoice (int voice, float accent01,
             break;
     }
 
-    // Closed hat chokes the open hat, as on the hardware.
-    if (voice == ch && voices[oh].active)
-        voices[oh].choked = true;
+    // Shared circuits choke, as on the hardware: closed hat
+    // chokes open hat (and an open-hat hit takes the shared hat
+    // circuit over from a ringing closed hat); rim shot/claves
+    // and hand clap/maracas are selector pairs on one circuit
+    // each, so either member cuts the other off. (The rows are
+    // separate here for reachability; the signal law is not.)
+    auto choke = [this] (int v)
+    {
+        if (voices[(size_t) v].active)
+            voices[(size_t) v].choked = true;
+    };
+    if (voice == ch) choke (oh);
+    if (voice == oh) choke (ch);
+    if (voice == rs) choke (cl);
+    if (voice == cl) choke (rs);
+    if (voice == cp) choke (ma);
+    if (voice == ma) choke (cp);
 }
 
 //==============================================================================
@@ -582,7 +610,7 @@ float Djdd808Processor::renderVoice (int voice)
             st.pitchEnv *= decayCoeff (0.006, sr);
             st.pitchEnv2 *= decayCoeff (0.09, sr);
 
-            const double tau = 0.05 * std::pow (0.42 / 0.05, (double) st.knobB);
+            const double tau = 0.016 * std::pow (0.51 / 0.016, (double) st.knobB); // ~72 ms..2.36 s to -40 dB
             st.env *= decayCoeff (tau, sr);
             st.env2 *= decayCoeff (0.0018, sr); // click
             const float click = nextNoise() * st.env2
@@ -623,12 +651,20 @@ float Djdd808Processor::renderVoice (int voice)
         }
         case lt: case mt: case ht:
         {
-            static const double tomBase[3] = { 92.0, 122.0, 162.0 };
+            // Service tuning chart: LT 80-100 Hz (centre 90),
+            // MT 120-160 (135), HT 165-220 (185) -- a few
+            // semitones of travel, not the old +/-6. Congas keep
+            // their voiced centres and share the same relative
+            // travel, as they share the knob on the hardware.
+            static const double tomLo[3] = { 80.0, 120.0, 165.0 };
+            static const double tomHi[3] = { 100.0, 160.0, 220.0 };
             static const double congaBase[3] = { 148.0, 196.0, 262.0 };
             const int idx = voice - lt;
-            const double semis = ((double) st.knobA - 0.5) * 12.0;
-            const double base = (st.conga ? congaBase[idx] : tomBase[idx])
-                              * std::pow (2.0, semis / 12.0);
+            const double tomFreq = tomLo[idx]
+                * std::pow (tomHi[idx] / tomLo[idx], (double) st.knobA);
+            const double centre = std::sqrt (tomLo[idx] * tomHi[idx]);
+            const double base = st.conga
+                ? congaBase[idx] * tomFreq / centre : tomFreq;
             const double freq = base * (1.0 + (st.conga ? 0.18 : 0.35)
                                               * (double) st.pitchEnv);
             advancePhase (st.phase[0], freq, sr);
@@ -730,7 +766,7 @@ float Djdd808Processor::renderVoice (int voice)
             // high-pass band; TONE balances low vs high, DECAY
             // sets the ring (high band decays faster).
             const float cluster = metalCluster();
-            const double tau = 0.10 * std::pow (0.45 / 0.10, (double) st.knobB);
+            const double tau = 0.076 * std::pow (0.26 / 0.076, (double) st.knobB); // chart: 350..1200 ms
             st.env *= decayCoeff (tau, sr);
             st.env2 *= decayCoeff (tau * 0.55, sr);
             const float lowBand = st.filterA.process (cluster);
@@ -753,12 +789,12 @@ float Djdd808Processor::renderVoice (int voice)
             // is the short envelope and chokes the open hat.
             const float cluster = metalCluster();
             double tau;
-            if (voice == ch)
-                tau = 0.009;
-            else if (st.choked)
+            if (st.choked)
                 tau = 0.004;
+            else if (voice == ch)
+                tau = 0.011; // chart: fixed ~50 ms
             else
-                tau = 0.035 * std::pow (0.28 / 0.035, (double) st.knobA);
+                tau = 0.020 * std::pow (0.13 / 0.020, (double) st.knobA); // chart: 90..600 ms
             st.env *= decayCoeff (tau, sr);
             const float band = st.filterA.process (cluster);
             st.lpState += (cluster - st.lpState) * lpCoeff (8000.0, sr);
@@ -773,7 +809,17 @@ float Djdd808Processor::renderVoice (int voice)
             break;
     }
 
-    return out * st.gain;
+    // Choked shared-circuit voices fade in ~4 ms rather than
+    // clicking off (the open hat already shortens its own tau;
+    // this covers rim/claves and clap/maracas, whose envelopes
+    // are not a single exponential).
+    if (st.choked)
+    {
+        st.chokeGain *= decayCoeff (0.004, sr);
+        if (st.chokeGain < 0.0004f)
+            st.active = false;
+    }
+    return out * st.gain * st.chokeGain;
 }
 
 //==============================================================================
@@ -837,7 +883,7 @@ void Djdd808Processor::processAudio (juce::AudioBuffer<float>& buffer,
     bool hostPlaying = false;
     bool hostHasPpq = false;
     double hostPpq = 0.0;
-    double bpm = juce::jlimit (60.0, 200.0, (double) pBpm->load());
+    double bpm = juce::jlimit (40.0, 300.0, (double) pBpm->load());
     if (auto* playHead = getPlayHead())
     {
         if (auto position = playHead->getPosition())
@@ -989,7 +1035,14 @@ void Djdd808Processor::processAudio (juce::AudioBuffer<float>& buffer,
         // --- render one mono mix to every output channel -----------
         float mix = 0.0f;
         for (int v = 0; v < numVoices; ++v)
-            mix += renderVoice (v);
+        {
+            // Mute/solo act on the ringing tail too, not just at
+            // the trigger: render (envelopes advance) but discard
+            // inaudible voices. Editor preview bypasses.
+            const float out = renderVoice (v);
+            if (voices[(size_t) v].bypassMuteSolo || voiceAudible (v))
+                mix += out;
+        }
         const float master = std::pow (smMaster.getNextValue(), 1.5f) * 0.9f;
         const float sample = softCeiling (mix * master);
         for (int ch = 0; ch < numChannels; ++ch)

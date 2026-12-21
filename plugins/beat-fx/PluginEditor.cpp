@@ -732,12 +732,12 @@ void DjddBeatFxEditor::resized()
     amountKnob.setBounds (midRow);
     inner.removeFromTop (4);
 
-    // BEAT fraction row: steppers either side of the nine fractions.
+    // BEAT fraction row: steppers either side of the ten fractions (1/16..16/1).
     beatLabelBounds = inner.removeFromTop (18);
     auto beatRow = inner.removeFromTop (44);
     {
         const int gap = 4;
-        const int count = 11; // prev + 9 fractions + next
+        const int count = 12; // prev + 10 fractions + next
         const int buttonW = (beatRow.getWidth() - gap * (count - 1)) / count;
         auto place = [&] (juce::Component& button)
         {

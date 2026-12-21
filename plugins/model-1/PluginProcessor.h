@@ -28,13 +28,20 @@
 // soft-knee tanh clipper at 4x oversampling (windowed-sinc
 // polyphase) whose threshold falls 3.0 -> 0.28 over the travel,
 // small-signal gain unity throughout, blended in over the first
-// part of the travel so DRIVE 0 is genuinely clean. Sculpt is a
+// part of the travel against a dry copy delayed by the
+// oversampler's 15-sample group delay (reported as plugin
+// latency), so DRIVE 0 is exactly dry. Sculpt is a
 // true peaking biquad (wide Q 0.65 boost / 0.55 cut) instead of
 // the M4L's summed bandpass. Contours are low-Q (Q = 0.5, no
 // peak, cut-only) 12 dB/oct TPT state-variable filters; their
 // exact hardware ranges/slope are unpublished (the manual shows
 // gentle roll-off with high out-of-band attenuation), so the M4L
-// ranges are kept with the open ends moved out of band.
+// ranges are kept, with each contour blended to dry over the
+// last 10 % of travel towards open -- at Q = 0.5 the open ends
+// alone are audibly not flat (-3.7 dB at 16 kHz for the LPF),
+// and the hardware is flat with the contours open, so the
+// default state (DRIVE 0, contours open, Sculpt flat) is exact
+// dry apart from the safety ceiling above 0.95.
 // See ~/workspace/vsts/docs/fidelity-mixers.md.
 
 namespace djdd_model1
@@ -65,7 +72,8 @@ struct TptSvf
 
 // Minimal polyphase windowed-sinc oversampler (no juce_dsp
 // dependency). Buffers are allocated in prepare(); process() does
-// no allocation. Latency is ~tapsPerPhase/2 input samples.
+// no allocation. Group delay is 15 input samples (measured
+// from the impulse response), reported via setLatencySamples.
 struct Oversampler
 {
     static constexpr int tapsPerPhase = 16;
@@ -194,11 +202,17 @@ private:
         // Sculpt peaking biquad, transposed direct-form II.
         float s1 = 0.0f, s2 = 0.0f;
         djdd_model1::TptSvf contourHp, contourLp;
+        // Dry copy delayed by the oversampler's 15-sample group
+        // delay, for the DRIVE 0 = exactly-dry blend.
+        float dryDelay[15] {};
+        int dryPos = 0;
         void reset()
         {
             s1 = s2 = 0.0f;
             contourHp.reset();
             contourLp.reset();
+            for (auto& d : dryDelay) d = 0.0f;
+            dryPos = 0;
         }
     };
     std::array<ChannelState, 2> channels;
