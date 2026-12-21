@@ -414,6 +414,9 @@ DjddEditorBase::DjddEditorBase (DjddProcessor& processorIn,
       overlay (std::make_unique<ActivationOverlay> (processorIn))
 {
     setLookAndFeel (&lookAndFeel);
+    // 60% UI scale from the start; hosts that later call
+    // setScaleFactor() get hostScale * uiScale via the override below.
+    setScaleFactor (1.0f);
     setResizable (true, true);
     setResizeLimits (480, 320, 1600, 1200);
 
@@ -430,6 +433,11 @@ DjddEditorBase::DjddEditorBase (DjddProcessor& processorIn,
     // this constructor returns, so its resized() never runs against
     // half-constructed members.
     startTimer (500);
+}
+
+void DjddEditorBase::setScaleFactor (float newScale)
+{
+    juce::AudioProcessorEditor::setScaleFactor (newScale * uiScale);
 }
 
 DjddEditorBase::~DjddEditorBase()
