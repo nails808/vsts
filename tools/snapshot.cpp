@@ -1,6 +1,7 @@
 // Headless editor snapshot: renders one plugin's editor to a PNG.
 // Usage: DjddSnapshot<Plugin> <output.png> [scale]
 // Built only with -DDJDD_SNAPSHOT_TOOLS=ON (see CMakeLists.txt).
+#include <cstdio>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -20,6 +21,14 @@ int main (int argc, char* argv[])
         return 3;
 
     editor->setVisible (true);
+    {
+        const auto t = editor->getTransform();
+        printf ("editor design %dx%d transform scale %.3f window %dx%d\n",
+                editor->getWidth(), editor->getHeight(),
+                t.getScaleFactor(),
+                juce::roundToInt (editor->getWidth() * t.getScaleFactor()),
+                juce::roundToInt (editor->getHeight() * t.getScaleFactor()));
+    }
     // Let timers/layout settle, then paint at 2x for crisp mockups.
     juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
 
