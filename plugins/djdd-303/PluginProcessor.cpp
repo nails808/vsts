@@ -72,7 +72,7 @@ Djdd303Processor::Djdd303Processor()
                      // Gumroad product ID before release; licence
                      // verification will fail until then (demo serial and
                      // DJDD_LICENSE_BYPASS still work).
-                     "DJDD303-PENDING",
+                     "yIuNq5h6N4AzZ5RiyVzPtA==",
                      "DJDD-303",
                      "DJDD-DEMO-303-7A3C")
 {

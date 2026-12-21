@@ -115,7 +115,7 @@ Djdd909Processor::Djdd909Processor()
                      // Gumroad product ID before release; licence
                      // verification will fail until then (demo serial and
                      // DJDD_LICENSE_BYPASS still work).
-                     "DJDD909-PENDING",
+                     "b_x9Go39iNQpRZTJD8jTpA==",
                      "DJDD-909",
                      "DJDD-DEMO-909-9C0C")
 {

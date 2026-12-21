@@ -51,7 +51,7 @@ DjddSeqProcessor::DjddSeqProcessor()
                      // none is to be created for this build). Replace
                      // with the real product ID before release; the
                      // demo serial and DJDD_LICENSE_BYPASS still work.
-                     "DJDDSEQ-PENDING",
+                     "VVZx1Sec4hEaoTFKFa9JVA==",
                      "DJDD-SEQ",
                      "DJDD-DEMO-SEQ-7S3Q")
 {
